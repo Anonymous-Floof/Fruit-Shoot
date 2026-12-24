@@ -90,7 +90,7 @@ export function spawnEnemy(id, x, y, elite = false) {
     if (GameState.enemies.length >= 95) return null;
     const e = new Enemy(clamp(x, 15, WORLD.w - 15), clamp(y, 15, WORLD.h - 15), ENEMY_BY_ID[id]);
     if (elite) { e.makeElite(); FX.pulse(e, e.elite.color, { to: 130, ms: 700, width: 10 }); FX.text(e.x, e.y - 50, e.elite.name, e.elite.color, 28, 1500); AudioEngine.play('elite', { x }); }
-    Progression.trackEncounter(id);
+    if (!GameState.forScore) Progression.trackEncounter(id);
     GameState.enemies.push(e);
     return e;
 }
@@ -135,7 +135,7 @@ export function spawnBoss(id, opts) {
     GameState.shake(12, 700);
     AudioEngine.play('boss_spawn'); Music.setIntense(true);
     if (!opts || !opts.hpMult) UIManager.bossIntro(b);
-    Progression.trackEncounter(id);
+    if (!GameState.forScore) Progression.trackEncounter(id);
     return b;
 }
 function bossDied(b) {
@@ -215,7 +215,7 @@ export function goEndless() {
 // ─── Kills ──────────────────────────────────────────────────────────────────
 function onKill(e) {
     const p = GameState.player, stats = GameState.runStats;
-    if (e.isBoss) { GameState.score += 5000 * (1 + e.tier); stats.kills++; Progression.trackKill(e.id); bossDied(e); return; }
+    if (e.isBoss) { GameState.score += 5000 * (1 + e.tier); stats.kills++; if (!GameState.forScore) Progression.trackKill(e.id); bossDied(e); return; }
 
     const big = e.radius >= 24;
     AudioEngine.play(big ? 'splat_big' : 'splat_small', { x: e.x, rate: clamp(20 / e.radius, 0.7, 1.35) });
@@ -224,7 +224,7 @@ function onKill(e) {
 
     stats.kills++;
     if (!e.bonus) GameState.waveKills++; // grapes from a burst fruit don't count toward the wave
-    Progression.trackKill(e.id);
+    if (!GameState.forScore) Progression.trackKill(e.id);
     p.onKill();
     p.addUlt(e.elite ? 7 : 1.5);
     GameState.score += e.xpValue * 10;

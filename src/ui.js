@@ -105,7 +105,7 @@ export const UIManager = {
         modifiers() { AudioEngine.play('ui_click'); this.showModifiers(); },
         pickBlessing({ id }) { AudioEngine.play('ui_click'); GameState.activeBlessing = BLESSINGS.find((b) => b.id === id); this.renderModifiers(); },
         toggleCurse() { AudioEngine.play('ui_click'); GameState.activeCurse = GameState.activeCurse ? null : this.offeredCurse; this.renderModifiers(); },
-        play() { AudioEngine.play('upgrade'); const { seed, even, target, classId, weapon } = this.setup; initGame({ seed, even, classId, weapon, target: target || (this.setup.seeded && this.seedBoard(seed, even)[0]?.best.score) || 0 }); /* no challenge: chase the best score here */ },
+        play() { AudioEngine.play('upgrade'); const { seed, even, target, classId, weapon } = this.setup; initGame({ seed, seeded: this.setup.seeded, even, classId, weapon, target: target || (this.setup.seeded && this.seedBoard(seed, even)[0]?.best.score) || 0 }); /* no challenge: chase the best score here */ },
         playDaily() { AudioEngine.play('upgrade'); initGame({ daily: true }); },
         buy({ kind, id }) {
             const ok = kind === 'weapon' ? Progression.unlockWeapon(id) : kind === 'prestige' ? Progression.purchasePrestigeUpgrade(id) : Progression.purchaseUpgrade(id);
@@ -440,13 +440,13 @@ export const UIManager = {
     renderModifiers() {
         const k = this.offeredCurse, on = !!GameState.activeCurse;
         this.panel('Blessing and curse', `<h4 class="sub">Choose a blessing</h4><div class="picks three">${this.offeredBlessings.map((b) => `<button class="pick good ${GameState.activeBlessing === b ? 'on' : ''}" data-act="pickBlessing" data-id="${b.id}">${icon(b.icon)}<h4>${b.name}</h4><p>${b.desc}</p></button>`).join('')}</div>
-            <h4 class="sub">Take a curse for +25% Essence?</h4><button class="pick bad wide ${on ? 'on' : ''}" data-act="toggleCurse" aria-pressed="${on}">${icon(k.icon)}<div><h4>${k.name}</h4><p>${k.desc}</p></div><em>${on ? 'Accepted' : 'Declined'}</em></button>`,
+            <h4 class="sub">${this.setup.seeded ? 'Take a curse, just for the challenge?' : 'Take a curse for +25% Essence?'}</h4><button class="pick bad wide ${on ? 'on' : ''}" data-act="toggleCurse" aria-pressed="${on}">${icon(k.icon)}<div><h4>${k.name}</h4><p>${k.desc}</p></div><em>${on ? 'Accepted' : 'Declined'}</em></button>`,
         { footer: `<button class="btn ghost" data-act="classes">${icon('back')}Back</button><button class="btn" data-act="play">Start blending</button>` });
     },
     // ─── Seeded runs ────────────────────────────────────────────────────────
     renderSeedForm(run) {
         this.setup = { ...run, seeded: true };
-        this.panel('Seeded run', `<p class="lead">The same seed gives the same arenas, fruit, bosses and upgrade offers. Replay one, or race a friend on it.</p>
+        this.panel('Seeded run', `<p class="lead">The same seed gives the same arenas, fruit, bosses and upgrade offers. Replay one, or race a friend on it. Seeded runs are just for the score: they don’t give Essence, achievements or records.</p>
             <label class="name-field"><span>Seed or challenge code</span><input id="seedInput" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Type any word, or paste a code" value="${this.setup.seed}"></label><div id="seedInfo"></div>`,
         { footer: this.backButton() + `<button class="btn alt" data-act="randomSeed">${icon('dice')}Random</button><button class="btn" id="seedNext" data-act="seedNext">Next</button>` });
         const box = $('seedInput');
@@ -514,7 +514,7 @@ export const UIManager = {
     renderHistory() {
         const d = Progression.data, runs = d.runHistory || [];
         const totals = `<div class="totals">${[['Runs', nf(d.totalRuns)], ['Fruit juiced', nf(d.totalKills)], ['Best yield', this.formatScore(d.highestScore)], ['Best wave', d.highestWave || 0], ['Best combo', nf(d.bestCombo) + '×']].map(([k, v]) => `<div><b>${v}</b><small>${k}</small></div>`).join('')}</div>`;
-        this.panel('Run history', totals + (runs.length ? runs.map((r) => { const cls = CLASSES.find((k) => k.id === r.classId) || CLASSES[0]; return `<div class="run">${icon(cls.icon)}<div><h4>${this.formatScore(r.score)}${r.victory ? ' <em>Won</em>' : ''}</h4><p>${cls.name} · level ${r.level} · wave ${r.wave ?? '?'} · ${nf(r.kills)} kills · ${r.bossKills} boss${r.bossKills === 1 ? '' : 'es'} · ${clock(r.playtime)}</p></div><small>${r.seed ? `<button class="link" data-act="replaySeed" data-seed="${esc(r.seed)}" data-even="${r.even ? 1 : 0}">${esc(r.seed)}</button>` : ''}${new Date(r.date).toLocaleDateString()}</small></div>`; }).join('') : '<p class="muted">No runs yet.</p>'), { footer: this.backButton() });
+        this.panel('Run history', totals + (runs.length ? runs.map((r) => { const cls = CLASSES.find((k) => k.id === r.classId) || CLASSES[0]; return `<div class="run">${icon(cls.icon)}<div><h4>${this.formatScore(r.score)}${r.victory ? ' <em>Won</em>' : ''}${r.forScore ? ' <em class="tag">Seeded</em>' : ''}</h4><p>${cls.name} · level ${r.level} · wave ${r.wave ?? '?'} · ${nf(r.kills)} kills · ${r.bossKills} boss${r.bossKills === 1 ? '' : 'es'} · ${clock(r.playtime)}</p></div><small>${r.seed ? `<button class="link" data-act="replaySeed" data-seed="${esc(r.seed)}" data-even="${r.even ? 1 : 0}">${esc(r.seed)}</button>` : ''}${new Date(r.date).toLocaleDateString()}</small></div>`; }).join('') : '<p class="muted">No runs yet.</p>'), { footer: this.backButton() });
     },
 
     // ─── End of a run ───────────────────────────────────────────────────────
@@ -535,7 +535,7 @@ export const UIManager = {
         }
         const time = Math.floor(GameState.time / 1000);
         const { essence, prevBest } = Progression.endRun(GameState.score, p.level, s.kills, s.bossKills, GameState.maxCombo, time, {
-            wave: GameState.currentWave, classId: GameState.classId, seed: GameState.isDailyChallenge ? null : GameState.seed, even: GameState.even, curseId: GameState.activeCurse?.id || null, blessingId: GameState.activeBlessing?.id || null,
+            wave: GameState.currentWave, classId: GameState.classId, seed: GameState.isDailyChallenge ? null : GameState.seed, even: GameState.even, forScore: GameState.forScore, curseId: GameState.activeCurse?.id || null, blessingId: GameState.activeBlessing?.id || null,
             damageDealt: Math.round(s.damageDealt), damageTaken: s.damageTaken, eliteKills: s.eliteKills, victory,
         });
         this.summary = { victory, quit, daily, essence, prevBest, time };
@@ -543,11 +543,11 @@ export const UIManager = {
     },
     renderSummary(tab) {
         const m = this.summary, s = GameState.runStats, p = GameState.player, best = m.prevBest;
-        const cell = (k, v, isBest) => `<div class="cell"><small>${k}</small><b>${v}</b>${isBest ? '<em>Best</em>' : ''}</div>`;
+        const cell = (k, v, isBest) => `<div class="cell"><small>${k}</small><b>${v}</b>${isBest && !GameState.forScore ? '<em>Best</em>' : ''}</div>`;
         const list = (items) => `<div class="parts">${items}</div>`;
         const body = tab === 'build' ? this.damageHtml() + `<h4 class="sub">Parts</h4>${list(this.partsHtml(p.upgradeHistory))}` + (p.recipes.size ? `<h4 class="sub">Recipes</h4>${list(RECIPES.filter((r) => p.recipes.has(r.id)).map((r) => `<div class="part" style="--c:#c77dff">${icon(r.icon)}<span>${r.name}</span></div>`).join(''))}` : '')
             : this.runCardHtml() + `<div class="cells">${cell('Yield', this.formatScore(GameState.score), GameState.score > best.score)}${cell('Time', clock(m.time))}${cell('Level', p.level, p.level > best.level)}${cell('Waves', GameState.currentWave, GameState.currentWave > best.wave)}${cell('Fruit juiced', nf(s.kills))}${cell('Bosses', s.bossKills)}${cell('Best combo', GameState.maxCombo + '×', GameState.maxCombo > best.combo)}${cell('Damage dealt', short(s.damageDealt))}${cell('Damage taken', nf(s.damageTaken))}</div>
-               ${s.achievements.length ? `<div class="earned"><small>New achievements</small>${s.achievements.map((a) => `<span title="${a.desc}">${icon(a.icon)}${a.name}</span>`).join('')}</div>` : ''}<div class="payout"><div>${icon('essence')}<b>+${nf(m.essence + s.achievementEssence + m.daily)}</b> Essence</div><small>${GameState.currentWave < 1 ? 'Clear a wave to earn Essence from a run' : [`Run +${m.essence}${GameState.activeCurse ? ' (cursed ×1.25)' : ''}`, s.achievementEssence ? `Achievements +${s.achievementEssence}` : '', m.daily ? `Daily +${m.daily}` : ''].filter(Boolean).join(' · ')}</small></div>${GameState.isDailyChallenge ? '' : this.seedRowHtml()}`;
+               ${s.achievements.length ? `<div class="earned"><small>New achievements</small>${s.achievements.map((a) => `<span title="${a.desc}">${icon(a.icon)}${a.name}</span>`).join('')}</div>` : ''}${GameState.forScore ? '<p class="for-score">Seeded runs are just for the score: no Essence, achievements or records.</p>' : `<div class="payout"><div>${icon('essence')}<b>+${nf(m.essence + s.achievementEssence + m.daily)}</b> Essence</div><small>${GameState.currentWave < 1 ? 'Clear a wave to earn Essence from a run' : [`Run +${m.essence}${GameState.activeCurse ? ' (cursed ×1.25)' : ''}`, s.achievementEssence ? `Achievements +${s.achievementEssence}` : '', m.daily ? `Daily +${m.daily}` : ''].filter(Boolean).join(' · ')}</small></div>`}${GameState.isDailyChallenge ? '' : this.seedRowHtml()}`;
         const tabs = [['summary', 'Summary'], ['build', 'Build']].map(([id, l]) => `<button class="tab ${id === tab ? 'on' : ''}" data-act="summaryTab" data-tab="${id}">${l}</button>`).join('');
         const again = GameState.isDailyChallenge ? 'daily' : 'newRun';
         this.panel(m.victory ? 'Juice overflow!' : m.quit ? 'Run ended' : 'Blender broken', body, { extra: `<div class="tabs">${tabs}</div>`, footer: `<button class="btn ghost" data-act="menu">Menu</button><button class="btn ghost" data-act="shop">${icon('cart')}Shop</button><button class="btn" data-act="${again}">Play again</button>` });

@@ -201,34 +201,35 @@ class ProgressionManager {
 
     // End a run: record it and pay out its Essence
     endRun(score, level, kills, bossKills, combo, playtime, extraData = {}) {
-        const essence = this.essenceForRun({ level, wave: extraData.wave || 0, bossKills, eliteKills: extraData.eliteKills || 0, cursed: !!extraData.curseId, victory: !!extraData.victory });
-        this.data.essence += essence;
-        this.data.totalEssence += essence;
-
         const counts = (extraData.wave || 0) >= 1; // a run given up before the first wave isn't a run
-        if (counts) this.data.totalRuns++;
-        this.data.totalKills += kills;
-        this.data.totalBossKills += bossKills;
-        this.data.playtime += playtime;
-
         const prevBest = {
             score: this.data.highestScore,
             level: this.data.highestLevel,
             combo: this.data.bestCombo,
             wave: this.data.highestWave || 0,
         };
+        let essence = 0;
+        if (!extraData.forScore) { // a chosen seed only goes in the history and on its leaderboard
+            essence = this.essenceForRun({ level, wave: extraData.wave || 0, bossKills, eliteKills: extraData.eliteKills || 0, cursed: !!extraData.curseId, victory: !!extraData.victory });
+            this.data.essence += essence;
+            this.data.totalEssence += essence;
 
-        if (level > this.data.highestLevel) this.data.highestLevel = level;
-        if (score > this.data.highestScore) this.data.highestScore = score;
-        if (combo > this.data.bestCombo) this.data.bestCombo = combo;
-        if ((extraData.wave || 0) > (this.data.highestWave || 0)) this.data.highestWave = extraData.wave || 0;
+            if (counts) this.data.totalRuns++;
+            this.data.totalKills += kills;
+            this.data.totalBossKills += bossKills;
+            this.data.totalEliteKills = (this.data.totalEliteKills || 0) + (extraData.eliteKills || 0);
+            this.data.playtime += playtime;
 
-        // Track classes played and lifetime elite kills
-        if (counts && extraData.classId) {
-            if (!this.data.classesPlayed) this.data.classesPlayed = {};
-            this.data.classesPlayed[extraData.classId] = true;
+            this.data.highestLevel = Math.max(this.data.highestLevel, level);
+            this.data.highestScore = Math.max(this.data.highestScore, score);
+            this.data.bestCombo = Math.max(this.data.bestCombo, combo);
+            this.data.highestWave = Math.max(this.data.highestWave || 0, extraData.wave || 0);
+
+            if (counts && extraData.classId) {
+                if (!this.data.classesPlayed) this.data.classesPlayed = {};
+                this.data.classesPlayed[extraData.classId] = true;
+            }
         }
-        this.data.totalEliteKills = (this.data.totalEliteKills || 0) + (extraData.eliteKills || 0);
 
         // Save run history (last 10 runs)
         const runRecord = {
@@ -249,6 +250,7 @@ class ProgressionManager {
             victory: !!extraData.victory,
             seed: extraData.seed || null,
             even: !!extraData.even,
+            forScore: !!extraData.forScore,
         };
         if (!this.data.runHistory) this.data.runHistory = [];
         if (counts) this.data.runHistory.unshift(runRecord);

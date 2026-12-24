@@ -21,12 +21,12 @@ const TAU = Math.PI * 2;
 let lastFrame = 0, acc = 0, hudTimer = 0, achTimer = 0, looping = false;
 
 // ─── Starting a run ─────────────────────────────────────────────────────────
-export function initGame({ daily = false, seed = '', even = false, target = 0, classId = Progression.data.selectedClass, weapon: chosen = Progression.data.selectedWeapon } = {}) {
+export function initGame({ daily = false, seed = '', seeded: forScore = false, even = false, target = 0, classId = Progression.data.selectedClass, weapon: chosen = Progression.data.selectedWeapon } = {}) {
     const { activeBlessing: blessing, activeCurse: curse } = GameState;
     GameState.reset();
     clearArcs();
     GameState.seed = daily ? `DAILY${DailyChallengeManager.getTodaysChallenge().date}` : seed || newSeed();
-    GameState.even = even && !daily; GameState.target = target;
+    GameState.even = even && !daily; GameState.forScore = (forScore || GameState.even) && !daily; GameState.target = target;
     GameState.activeBlessing = daily ? null : blessing;
     GameState.activeCurse = daily ? null : curse;
     for (const k in GameState.keys) GameState.keys[k] = false;
@@ -131,6 +131,7 @@ export function step(dt) {
 }
 
 export function runAchievementCheck() {
+    if (GameState.forScore) return;
     for (const a of checkAchievements(getAchievementStats(GameState), Progression.data.achievements)) {
         if (!Progression.unlockAchievement(a.id, a.name, a.reward)) continue;
         GameState.runStats.achievementEssence += a.reward; GameState.runStats.achievements.push(a);

@@ -69,6 +69,7 @@ Chargers, splitters, teleporters, reflectors, mimics and more. Elites are Swift,
 Every run has a seed. The same seed gives the same arenas, waves of fruit, boss attack order and upgrade offers, so you can replay a run or race a friend on it. It isn't a recording: fruit react to where you are, and crits and shot spread stay random.
 
 - **Even start** turns off shop upgrades and opens every class and weapon, so everyone starts equal.
+- **Just for the score:** a run on a chosen seed gives no Essence, achievements, records or lifetime totals. It only counts on that seed's leaderboard
 - **Copy challenge** on the results screen gives you a code with the seed and your score. A friend pastes it into Seeded run and sees the score to beat.
 - Friends need the same version of the game. Profiles on one computer share a leaderboard for each seed.
 

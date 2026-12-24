@@ -61,6 +61,7 @@ export const GameState = {
 
     reset() {
         this.seed = ''; this.even = false; // even: a run without shop upgrades, so friends start equal
+        this.forScore = false; // a chosen seed: no Essence, achievements, records or lifetime totals
         this.target = 0; this.targetBeaten = false;
         this.classId = 'juicer';
         this.counts = {};
