@@ -1,6 +1,10 @@
 /* src/progression.js - Meta-Progression System */
 
 import { Profiles } from './profiles.js';
+import { Storage } from './storage.js';
+
+/** Even starts and shop-upgraded runs of a seed have separate best scores. */
+export const seedKey = (seed, even) => `${seed}-${even ? 'E' : 'N'}`;
 
 // Permanent upgrades purchasable with Essence
 export const PERMANENT_UPGRADES = [
@@ -73,7 +77,7 @@ class ProgressionManager {
 
     load() {
         try {
-            const saved = localStorage.getItem(Profiles.key('progress'));
+            const saved = Storage.getItem(Profiles.key('progress'));
             if (saved) {
                 const parsed = JSON.parse(saved);
                 // Merge with defaults to handle new fields
@@ -89,7 +93,7 @@ class ProgressionManager {
 
     save() {
         try {
-            localStorage.setItem(Profiles.key('progress'), JSON.stringify(this.data));
+            Storage.setItem(Profiles.key('progress'), JSON.stringify(this.data));
         } catch (e) {
             console.warn('Failed to save progression:', e);
         }
@@ -139,9 +143,13 @@ class ProgressionManager {
 
     }
 
-    /** Essence for a finished run. A curse adds 25%, Vintage Reserve 25% a level. */
+    /** Essence for a finished run. A curse adds 25%, Vintage Reserve 25% a level.
+        Nothing before the first cleared wave, and each wave pays more than the last, so playing on
+        always beats restarting. */
     essenceForRun({ level, wave, bossKills, eliteKills, cursed, victory }) {
-        const base = level * 3 + wave * 10 + bossKills * 30 + eliteKills + (victory ? 150 : 0);
+        if (wave < 1) return 0;
+        const waves = wave * 3 + (wave * (wave + 1)) / 2;
+        const base = (level - 1) * 3 + waves + bossKills * 30 + eliteKills + (victory ? 150 : 0);
         const vintage = this.data.prestigeUpgrades?.vintage_reserve || 0;
         return Math.floor(base * (cursed ? 1.25 : 1) * (1 + vintage * 0.25));
     }
@@ -197,7 +205,8 @@ class ProgressionManager {
         this.data.essence += essence;
         this.data.totalEssence += essence;
 
-        this.data.totalRuns++;
+        const counts = (extraData.wave || 0) >= 1; // a run given up before the first wave isn't a run
+        if (counts) this.data.totalRuns++;
         this.data.totalKills += kills;
         this.data.totalBossKills += bossKills;
         this.data.playtime += playtime;
@@ -215,7 +224,7 @@ class ProgressionManager {
         if ((extraData.wave || 0) > (this.data.highestWave || 0)) this.data.highestWave = extraData.wave || 0;
 
         // Track classes played and lifetime elite kills
-        if (extraData.classId) {
+        if (counts && extraData.classId) {
             if (!this.data.classesPlayed) this.data.classesPlayed = {};
             this.data.classesPlayed[extraData.classId] = true;
         }
@@ -238,13 +247,25 @@ class ProgressionManager {
             damageDealt: extraData.damageDealt || 0,
             damageTaken: extraData.damageTaken || 0,
             victory: !!extraData.victory,
+            seed: extraData.seed || null,
+            even: !!extraData.even,
         };
         if (!this.data.runHistory) this.data.runHistory = [];
-        this.data.runHistory.unshift(runRecord);
+        if (counts) this.data.runHistory.unshift(runRecord);
+        if (counts && extraData.seed) this.recordSeed(runRecord);
         if (this.data.runHistory.length > 10) this.data.runHistory.pop();
 
         this.save();
         return { essence, prevBest };
+    }
+
+    /** Keeps this player's best run on each of their last 40 seeds. */
+    recordSeed(run) {
+        const all = this.data.seedBests || (this.data.seedBests = {}), key = seedKey(run.seed, run.even), old = all[key];
+        delete all[key]; // re-added last, so the oldest seed is the first to go
+        all[key] = old && old.score >= run.score ? old : { score: run.score, wave: run.wave, classId: run.classId, victory: run.victory };
+        const keys = Object.keys(all);
+        if (keys.length > 40) delete all[keys[0]];
     }
 
     // Purchase a permanent upgrade

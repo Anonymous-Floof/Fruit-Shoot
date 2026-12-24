@@ -4,6 +4,7 @@
  * many ms to wait. Attacks are always telegraphed. At 66% and 33% health the
  * boss changes phase, its bullets are cleared, and its attack list grows.
  */
+import { random, seeded } from './rng.js';
 import { BOSS_INFO, ENEMY_BY_ID, STAGES, WAVES_PER_STAGE } from './config.js';
 import { GameState, WORLD, VIEW, c } from './state.js';
 import { FX, SIGNAL, rand, clamp, warnCircle, warnLine, warnCone, shockwave } from './fx.js';
@@ -35,7 +36,7 @@ export class Boss extends Enemy {
     *run() {
         while (true) {
             const list = this.attacks().filter((n) => n !== this.last);
-            const name = list[Math.floor(Math.random() * list.length)];
+            const name = seeded(`attack:${GameState.nth('attack')}`, () => list[Math.floor(random() * list.length)]);
             this.last = name;
             yield* this[name]();
             this.each = null; this.move = 'chase'; this.spin = 0;
@@ -130,7 +131,7 @@ export class Boss extends Enemy {
         yield warn;
         AudioEngine.play('dash', { x: this.x, rate: 0.6 });
         let left = reach;
-        this.each = (dt) => { const s = Math.min(left, speed * dt / 16.67); left -= s; this.x += Math.cos(angle) * s; this.y += Math.sin(angle) * s; if (Math.random() < 0.5) FX.smoke(this.x, this.y + this.radius * 0.5, '#ffffff', 1, 18); };
+        this.each = (dt) => { const s = Math.min(left, speed * dt / 16.67); left -= s; this.x += Math.cos(angle) * s; this.y += Math.sin(angle) * s; if (random() < 0.5) FX.smoke(this.x, this.y + this.radius * 0.5, '#ffffff', 1, 18); };
         yield (reach / speed) * 16.67;
         this.each = null;
     }
@@ -206,7 +207,7 @@ export class CitrusKing extends Boss {
     attacks() { return [['spiral', 'rain', 'crown'], ['spiral', 'rain', 'crown', 'jet'], ['spiral', 'rain', 'crown', 'jet']][this.phaseNo - 1]; }
     *spiral() {
         this.move = 'still'; this.windup(600); yield 600;
-        const arms = 2 + this.phaseNo, dir = Math.random() < 0.5 ? 1 : -1; let a = rand(0, TAU);
+        const arms = 2 + this.phaseNo, dir = random() < 0.5 ? 1 : -1; let a = rand(0, TAU);
         this.spin = 0.05 * dir;
         for (let i = 0; i < 26 + this.phaseNo * 6; i++) {
             for (let k = 0; k < arms; k++) this.shot(a + (k / arms) * TAU, 3.3, { color: k % 2 ? '#ffd23f' : '#ff9f1c' });
@@ -231,7 +232,7 @@ export class CitrusKing extends Boss {
     }
     *jet() { // one or two sweeping beams; run with the sweep or dash through
         this.move = 'still';
-        const dir = Math.random() < 0.5 ? 1 : -1, base = this.aim() - dir * 0.85, beams = this.phaseNo === 3 ? 2 : 1;
+        const dir = random() < 0.5 ? 1 : -1, base = this.aim() - dir * 0.85, beams = this.phaseNo === 3 ? 2 : 1;
         this.windup(900);
         for (let i = 0; i < beams; i++) warnLine(this.x, this.y, base + i * Math.PI, 1300, 40, 900, null, { color: '#ffd23f', follow: this });
         yield 900;
@@ -280,7 +281,7 @@ export class BerryBaron extends Boss {
         }
     }
     *cage() { // berries close in with one opening
-        const p = GameState.player, n = 16, gap = rand(0, TAU), cx = p.x, cy = p.y, r = 270, dir = Math.random() < 0.5 ? 1 : -1;
+        const p = GameState.player, n = 16, gap = rand(0, TAU), cx = p.x, cy = p.y, r = 270, dir = random() < 0.5 ? 1 : -1;
         this.move = 'orbit'; this.windup(700); warnCircle(cx, cy, r, 700, null, '#d9a3ff'); yield 700;
         for (let i = 0; i < n; i++) {
             const a = gap + 0.42 + (i / (n - 1)) * (TAU - 0.84);
@@ -291,7 +292,7 @@ export class BerryBaron extends Boss {
     }
     *curtain() { // walls of frost with a gap to slip through
         const p = GameState.player;
-        yield* this.blink(p.x + (Math.random() < 0.5 ? -430 : 430), p.y);
+        yield* this.blink(p.x + (random() < 0.5 ? -430 : 430), p.y);
         this.move = 'still';
         for (let w = 0; w < 2 + this.phaseNo; w++) {
             const a = this.aim(), px = -Math.sin(a), py = Math.cos(a), hole = Math.floor(rand(-3, 4));
@@ -334,7 +335,7 @@ export class PricklePearTyrant extends Boss {
         this.buried = true; this.untouchable = true; FX.smoke(this.x, this.y, '#d9a559', 12, 26); AudioEngine.play('slam', { x: this.x, gain: 0.6, rate: 0.8 });
         for (let i = 0; i < this.phaseNo; i++) {
             const chase = 4.4 + this.phaseNo * 0.35; let t = 0;
-            this.each = (dt) => { t += dt; const p = GameState.player, d = Math.hypot(p.x - this.x, p.y - this.y); if (d > 12) { const a = this.aim(), s = Math.min(d, chase * dt / 16.67); this.x += Math.cos(a) * s; this.y += Math.sin(a) * s; } if (Math.random() < 0.4) FX.smoke(this.x, this.y, '#d9a559', 1, 16); };
+            this.each = (dt) => { t += dt; const p = GameState.player, d = Math.hypot(p.x - this.x, p.y - this.y); if (d > 12) { const a = this.aim(), s = Math.min(d, chase * dt / 16.67); this.x += Math.cos(a) * s; this.y += Math.sin(a) * s; } if (random() < 0.4) FX.smoke(this.x, this.y, '#d9a559', 1, 16); };
             yield 1500;
             this.each = null; this.windup(650);
             const x = this.x, y = this.y; warnCircle(x, y, 135, 600, null); yield 600;
@@ -361,7 +362,7 @@ export class PricklePearTyrant extends Boss {
         AudioEngine.play('volley'); yield 900;
     }
     *storm() { // wind shoves you while needles blow across the view
-        this.move = 'still'; const a = Math.random() < 0.5 ? 0 : Math.PI; this.windup(800);
+        this.move = 'still'; const a = random() < 0.5 ? 0 : Math.PI; this.windup(800);
         FX.text(this.x, this.y - 100, 'SANDSTORM', '#ffe1a8', 34, 1400); yield 800;
         GameState.wind = { x: Math.cos(a) * 1.9, y: 0 };
         for (let i = 0; i < 15 + this.phaseNo * 4; i++) {
@@ -381,7 +382,7 @@ export class DragonFruitOverlord extends Boss {
     attacks() { return [['breath', 'dives', 'helix'], ['breath', 'dives', 'helix', 'meteors'], ['breath', 'dives', 'helix', 'meteors', 'hatch']][this.phaseNo - 1]; }
     *breath() {
         this.move = 'still';
-        const dir = Math.random() < 0.5 ? 1 : -1; let a = this.aim() - dir * 0.75;
+        const dir = random() < 0.5 ? 1 : -1; let a = this.aim() - dir * 0.75;
         this.windup(800); warnCone(this, a + dir * 0.7, 0.95, 560, 800, null); yield 800;
         AudioEngine.play('fire', { x: this.x }); GameState.shake(4, 1500);
         for (let i = 0; i < 26 + this.phaseNo * 4; i++) {
@@ -412,7 +413,7 @@ export class DragonFruitOverlord extends Boss {
         for (let i = 0; i < 9 + this.phaseNo * 3; i++) {
             const p = GameState.player, on = i % 3 === 0;
             const x = clamp(p.x + (on ? p.vx * 28 : rand(-430, 430)), 40, WORLD.w - 40), y = clamp(p.y + (on ? p.vy * 28 : rand(-300, 300)), 40, WORLD.h - 40);
-            warnCircle(x, y, 78, 1000, () => { World.impact(x, y, 78, this.damage, '#ff6b35'); if (Math.random() < 0.5) GameState.zones.push({ kind: 'lava', x, y, r: 42, timer: 2600, damage: Math.round(this.damage * 0.6), tick: 0 }); GameState.shake(5, 120); });
+            warnCircle(x, y, 78, 1000, () => { World.impact(x, y, 78, this.damage, '#ff6b35'); if (random() < 0.5) GameState.zones.push({ kind: 'lava', x, y, r: 42, timer: 2600, damage: Math.round(this.damage * 0.6), tick: 0 }); GameState.shake(5, 120); });
             yield 190;
         }
         yield 700;

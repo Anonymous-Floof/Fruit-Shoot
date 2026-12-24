@@ -2,6 +2,7 @@
 // PHASE 3: Daily Challenge System with seeded random generation
 
 import { Profiles } from './profiles.js';
+import { Storage } from './storage.js';
 import { GameState } from './state.js';
 
 // Simple seeded random number generator (LCG algorithm)
@@ -145,7 +146,7 @@ export const DailyChallengeManager = {
 
     // Load daily challenge data from localStorage
     loadDailyChallengeData() {
-        const saved = localStorage.getItem(Profiles.key('daily'));
+        const saved = Storage.getItem(Profiles.key('daily'));
         if (saved) {
             try {
                 return JSON.parse(saved);
@@ -164,7 +165,7 @@ export const DailyChallengeManager = {
 
     // Save daily challenge data
     saveDailyChallengeData(data) {
-        localStorage.setItem(Profiles.key('daily'), JSON.stringify(data));
+        Storage.setItem(Profiles.key('daily'), JSON.stringify(data));
     },
 
     // Apply challenge mutators to game state

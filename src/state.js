@@ -56,7 +56,14 @@ export const GameState = {
     activeBlessing: null,
     activeCurse: null,
 
+    /** 0, 1, 2… for each name: numbers the seeded decisions of a run. */
+    nth(name) { const n = this.counts[name] || 0; this.counts[name] = n + 1; return n; },
+
     reset() {
+        this.seed = ''; this.even = false; // even: a run without shop upgrades, so friends start equal
+        this.target = 0; this.targetBeaten = false;
+        this.classId = 'juicer';
+        this.counts = {};
         this.time = 0;              // simulated ms; stops while paused
         this.projectiles = [];
         this.enemyProjectiles = [];

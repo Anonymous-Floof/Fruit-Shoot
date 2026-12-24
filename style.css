@@ -232,3 +232,11 @@ input[type=range] { width: 46%; accent-color: var(--orange); cursor: pointer; }
 .name-field { display: grid; gap: 8px; color: var(--orange); font-weight: 600; } .name-field input { font: 600 1.3rem 'Fredoka', sans-serif; color: var(--cream); background: var(--ink); border: 3px solid var(--line); border-radius: 12px; padding: 12px 16px; user-select: text; } .name-field input::placeholder { color: #8d7a9f; } .name-field input:focus { outline: none; border-color: var(--orange); }
 .avatars { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; } .avatars button { padding: 8px; border-radius: 16px; background: var(--ink); border: 3px solid transparent; } .avatars button:hover { background: var(--plum-2); } .avatars button.on { border-color: var(--orange); background: var(--plum-2); } .avatars img { width: 64px; height: 64px; display: block; margin: auto; }
 @media (max-width: 500px) { .profiles { grid-template-columns: 1fr; } .profile { grid-template-columns: 54px 1fr; } .profile img { width: 54px; height: 54px; } }
+.no-save { max-width: 460px; margin: -8px auto 22px; padding: 10px 16px; border-radius: 12px; background: #4a1f2c; color: #ffc9d2; }
+
+/* Seeded runs */
+.target { font-weight: 600; color: var(--cream); opacity: .85; } .target.beaten { color: #ffd23f; opacity: 1; }
+#seedInfo .setting { margin-top: 14px; }
+.rank { display: grid; grid-template-columns: 24px 42px 1fr auto; align-items: center; gap: 12px; padding: 7px 16px; margin-bottom: 6px; border-radius: 12px; background: var(--ink); border: 2px solid transparent; } .rank.me { border-color: var(--lime); } .rank img { width: 42px; height: 42px; } .rank b { font-weight: 600; } .rank small { display: block; color: var(--muted); }
+.seed-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 10px 0; padding: 10px 16px; border-radius: 14px; background: var(--ink); } .seed-row > .icon { font-size: 1.5rem; color: var(--violet); } .seed-row div { margin-right: auto; } .seed-row small { display: block; color: var(--muted); } .seed-row b { font-size: 1.15rem; font-weight: 600; letter-spacing: .03em; } .seed-row em { font-style: normal; font-weight: 600; color: #ff8fa3; } .seed-row em.won { color: #ffd23f; } .seed-row .btn { font-size: .95rem; padding: 9px 16px; }
+.run small .link { display: block; margin-left: auto; }

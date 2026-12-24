@@ -1,4 +1,5 @@
 /* src/pickups.js — vitamin orbs and power-ups */
+import { random } from './rng.js';
 import { GameState, c, inView } from './state.js';
 import { PICKUPS } from './config.js';
 import { FX, rand, swapRemove, clamp } from './fx.js';
@@ -11,13 +12,13 @@ const MAX_ORBS = 180;
 
 export function dropOrb(x, y, value) {
     const orbs = GameState.expOrbs;
-    if (orbs.length >= MAX_ORBS) { orbs[Math.floor(Math.random() * orbs.length)].value += value; return; }
+    if (orbs.length >= MAX_ORBS) { orbs[Math.floor(random() * orbs.length)].value += value; return; }
     orbs.push({ x: clamp(x, 14, WORLD.w - 14), y: clamp(y, 14, WORLD.h - 14), vx: rand(-2.4, 2.4), vy: rand(-2.4, 2.4), value, pull: 0, t: rand(0, 6) });
 }
 export function dropPickup(x, y, kind) {
     if (!kind) {
         const pool = Object.entries(PICKUPS);
-        let roll = Math.random() * pool.reduce((s, [, k]) => s + k.weight, 0);
+        let roll = random() * pool.reduce((s, [, k]) => s + k.weight, 0);
         kind = pool[0][0];
         for (const [id, k] of pool) { if (roll < k.weight) { kind = id; break; } roll -= k.weight; }
     }

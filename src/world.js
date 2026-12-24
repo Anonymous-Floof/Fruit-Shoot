@@ -1,4 +1,5 @@
 /* src/world.js — arenas: floor art, obstacles, crates, hazards and ground zones */
+import { random, seeded } from './rng.js';
 import { GameState, WORLD, VIEW, c, inView } from './state.js';
 import { STAGES } from './config.js';
 import { FX, SIGNAL, rand, pick, swapRemove, warnCircle, explosionFx } from './fx.js';
@@ -17,19 +18,19 @@ export const World = {
     floor: null,
     hazardTimer: 0,
 
-    build(index) {
+    build(index) { seeded(`arena:${index}`, () => this.layOut(index)); this.paintFloor(); },
+    layOut(index) {
         this.stage = STAGES[index % STAGES.length];
         this.obstacles = []; this.hazards = []; this.hazardTimer = 5000;
         const id = this.stage.id;
         const solid = { orchard: 'stump', kitchen: 'board', freezer: 'iceblock', dunes: 'rock', cauldron: 'pillar' }[id];
-        this.scatter(9, 34, 52, (x, y, r) => this.obstacles.push({ kind: solid, x, y, r, hit: 0, seed: Math.random() }));
+        this.scatter(9, 34, 52, (x, y, r) => this.obstacles.push({ kind: solid, x, y, r, hit: 0, seed: random() }));
         if (id === 'orchard') this.scatter(7, 30, 36, (x, y, r) => this.obstacles.push({ kind: 'bumper', x, y, r, hit: 0 }));
         if (id === 'kitchen') this.scatter(6, 78, 92, (x, y, r) => this.hazards.push({ kind: 'burner', x, y, r, t: rand(0, 7000), tick: 0 }));
         if (id === 'freezer') this.scatter(7, 105, 160, (x, y, r) => this.hazards.push({ kind: 'ice', x, y, r }));
         if (id === 'dunes') this.scatter(6, 90, 130, (x, y, r) => this.hazards.push({ kind: 'quicksand', x, y, r }));
         if (id === 'cauldron') this.scatter(5, 60, 95, (x, y, r) => this.hazards.push({ kind: 'lava', x, y, r, tick: 0 }));
         this.addCrates(5);
-        this.paintFloor();
     },
 
     /** Calls make(x, y, r) at up to `count` random spots clear of everything else. */
@@ -43,10 +44,11 @@ export const World = {
             make(x, y, r); n++;
         }
     },
-    addCrates(count) {
+    addCrates(count) { seeded(`crates:${GameState.nth('crates')}`, () => this.placeCrates(count)); },
+    placeCrates(count) {
         const live = this.obstacles.filter((o) => o.kind === 'crate' || o.kind === 'fizz').length;
         this.scatter(Math.min(count, 9 - live), 22, 22, (x, y, r) =>
-            this.obstacles.push(Math.random() < 0.42 ? { kind: 'fizz', x, y, r: 20, hp: 30, hit: 0 } : { kind: 'crate', x, y, r, hp: 40, hit: 0 }));
+            this.obstacles.push(random() < 0.42 ? { kind: 'fizz', x, y, r: 20, hp: 30, hit: 0 } : { kind: 'crate', x, y, r, hp: 40, hit: 0 }));
     },
 
     hurtObstacle(o, dmg) {
@@ -64,8 +66,10 @@ export const World = {
         } else {
             AudioEngine.play('crate', { x: o.x });
             FX.burst(o.x, o.y, '#b07a45', 14, 6, 5);
-            if (Math.random() < 0.6) dropPickup(o.x, o.y);
-            else for (let k = 0; k < 4; k++) dropOrb(o.x + rand(-20, 20), o.y + rand(-20, 20), 8 + GameState.currentWave * 3);
+            seeded(`crate:${Math.round(o.x)}:${Math.round(o.y)}`, () => {
+                if (random() < 0.6) dropPickup(o.x, o.y);
+                else for (let k = 0; k < 4; k++) dropOrb(o.x + rand(-20, 20), o.y + rand(-20, 20), 8 + GameState.currentWave * 3);
+            });
         }
     },
     /** Bosses are too big to walk around things: they break them. */
@@ -124,7 +128,7 @@ export const World = {
         }
         // Things that fall or erupt near the player
         this.hazardTimer -= dt;
-        if (this.hazardTimer <= 0 && GameState.phase !== 'travel') {
+        if (this.hazardTimer <= 0 && GameState.phase !== 'travel') seeded(`hazard:${GameState.nth('hazard')}`, () => {
             const id = this.stage.id;
             this.hazardTimer = rand(3800, 6200);
             if (id === 'freezer' || id === 'cauldron') {
@@ -139,7 +143,7 @@ export const World = {
                 }
                 AudioEngine.play('hazard_warn', { x: p.x });
             }
-        }
+        });
     },
     impact(x, y, r, dmg, color) {
         const p = GameState.player;

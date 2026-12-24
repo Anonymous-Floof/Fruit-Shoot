@@ -1,4 +1,6 @@
 /* src/profiles.js — player profiles. Each has its own progress, daily record and settings. */
+import { Storage } from './storage.js';
+
 const LIST_KEY = 'fruitshoot_profiles';
 export const MAX_PROFILES = 8;
 export const MAX_NAME = 16;
@@ -11,18 +13,18 @@ export const Profiles = {
 
     init() {
         try {
-            const saved = JSON.parse(localStorage.getItem(LIST_KEY));
+            const saved = JSON.parse(Storage.getItem(LIST_KEY));
             if (Array.isArray(saved?.list)) { this.list = saved.list.filter((p) => p && p.id && p.name); this.activeId = saved.active; }
         } catch (e) { console.error('Could not read the profile list:', e); }
         if (!this.list.length) { this.activeId = this.create('Player 1').id; this.save(); }
         if (!this.list.some((p) => p.id === this.activeId)) { this.activeId = this.list[0].id; this.save(); }
     },
-    save() { localStorage.setItem(LIST_KEY, JSON.stringify({ active: this.activeId, list: this.list })); },
+    save() { Storage.setItem(LIST_KEY, JSON.stringify({ active: this.activeId, list: this.list })); },
 
     get active() { return this.list.find((p) => p.id === this.activeId); },
     /** Where one part of a profile is stored. */
     key(part, id = this.activeId) { return `fruitshoot_${id}_${part}`; },
-    read(part, id) { try { return JSON.parse(localStorage.getItem(this.key(part, id))); } catch { return null; } },
+    read(part, id) { try { return JSON.parse(Storage.getItem(this.key(part, id))); } catch { return null; } },
 
     cleanName: (name) => String(name).replace(/\s+/g, ' ').trim().slice(0, MAX_NAME),
     create(name, avatar) {
@@ -45,10 +47,10 @@ export const Profiles = {
     /** The page reloads after this, so nothing of the last player is left in memory. */
     switchTo(id) { if (this.list.some((p) => p.id === id)) { this.activeId = id; this.save(); } },
     /** Back to a new save. Name, picture and settings stay. */
-    wipe(id) { for (const part of ['progress', 'daily']) localStorage.removeItem(this.key(part, id)); },
+    wipe(id) { for (const part of ['progress', 'daily']) Storage.removeItem(this.key(part, id)); },
     remove(id) {
         if (this.list.length < 2) return false;
-        for (const part of PARTS) localStorage.removeItem(this.key(part, id));
+        for (const part of PARTS) Storage.removeItem(this.key(part, id));
         this.list = this.list.filter((p) => p.id !== id);
         if (this.activeId === id) this.activeId = this.list[0].id;
         this.save();

@@ -2,6 +2,7 @@
 // PHASE 3: Settings management with localStorage persistence
 
 import { Profiles } from './profiles.js';
+import { Storage } from './storage.js';
 
 export const Settings = {
     defaults: {
@@ -20,7 +21,7 @@ export const Settings = {
 
     init() {
         // Load settings from localStorage or use defaults
-        const saved = localStorage.getItem(Profiles.key('settings'));
+        const saved = Storage.getItem(Profiles.key('settings'));
         if (saved) {
             try {
                 this.current = { ...this.defaults, ...JSON.parse(saved) };
@@ -34,7 +35,7 @@ export const Settings = {
     },
 
     save() {
-        localStorage.setItem(Profiles.key('settings'), JSON.stringify(this.current));
+        Storage.setItem(Profiles.key('settings'), JSON.stringify(this.current));
     },
 
     get(key) {

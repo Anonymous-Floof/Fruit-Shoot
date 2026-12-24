@@ -67,7 +67,7 @@ function aim() {
     m.sy = (t.y + (t.vy || 0) * lead + (Math.random() - 0.5) * 34 - VIEW.y) * VIEW.cssScale;
 }
 
-export async function playtest({ runs = 3, weapon = 'default', perm = 0, maxMinutes = 30, god = false, untilWave = 99, endless = false, budgetMs = 20000 } = {}) {
+export async function playtest({ runs = 3, weapon = 'default', perm = 0, maxMinutes = 30, god = false, untilWave = 99, endless = false, budgetMs = 20000, seed = '', even = false } = {}) {
     const save = Object.entries(localStorage), data = JSON.stringify(Progression.data), real = {};
     for (const k of ['queueModal', 'gameOver', 'toast', 'bossIntro', 'wipe', 'updateHud', 'startGame', 'showAchievementPopup']) real[k] = UIManager[k];
     const realPlay = AudioEngine.play, realSave = Progression.save, out = [];
@@ -82,7 +82,7 @@ export async function playtest({ runs = 3, weapon = 'default', perm = 0, maxMinu
             Progression.data.permanentUpgrades = Object.fromEntries(PERMANENT_UPGRADES.map((u) => [u.id, perm === 'max' ? u.maxLevel : Math.min(perm, u.maxLevel)]));
             GameState.activeBlessing = GameState.activeCurse = null;
             ended = false; picks.length = 0;
-            initGame();
+            initGame({ seed, even });
             const log = [], p = GameState.player;
             let n = 0, wave = 0, worst = 0, from = 0, hits = 0, boss = null, last = performance.now();
             while (!ended && n < maxMinutes * 3600 && GameState.currentWave < untilWave) {

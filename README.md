@@ -65,6 +65,13 @@ Unlock them in the shop, start with one, or swap mid-run with a Legendary upgrad
 ### 🍊 26 Fruit, 4 Elite variants
 Chargers, splitters, teleporters, reflectors, mimics and more. Elites are Swift, Armoured, Volatile or Juicy, and drop extra vitamins. Fruit you've met are recorded in the Bestiary with a tip for beating them.
 
+### 🎲 Seeded runs
+Every run has a seed. The same seed gives the same arenas, waves of fruit, boss attack order and upgrade offers, so you can replay a run or race a friend on it. It isn't a recording: fruit react to where you are, and crits and shot spread stay random.
+
+- **Even start** turns off shop upgrades and opens every class and weapon, so everyone starts equal.
+- **Copy challenge** on the results screen gives you a code with the seed and your score. A friend pastes it into Seeded run and sees the score to beat.
+- Friends need the same version of the game. Profiles on one computer share a leaderboard for each seed.
+
 ### 👥 Player profiles
 Up to 8 people can play in the same browser. Each profile has its own progress, daily challenge and settings, and can be erased or deleted without touching the others.
 
@@ -77,9 +84,9 @@ Five classes, one blessing of three to choose from, and an optional curse for +2
 ### 💎 Between runs
 Runs scale hard on purpose. Early ones end in the middle arenas and pay for the shop; beating the Juicing Hour and reaching endless is the goal once you've unlocked everything.
 
-- **Essence** from runs, achievements and the daily challenge buys permanent upgrades and weapons
+- **Essence** from runs, achievements and the daily challenge buys permanent upgrades and weapons. A run pays nothing until its first cleared wave, and later waves pay more
 - **Prestige** once every permanent upgrade is maxed, for four exclusive upgrades
-- **Daily challenge** with the same rules for everyone that day
+- **Daily challenge** with the same rules, arenas and fruit for everyone that day
 - **47 achievements**, the last 10 runs, and lifetime totals
 
 ---
@@ -102,6 +109,7 @@ Fruit Shoot/
 ├── assets/sfx/                     # Sound effects
 ├── tools/
 │   ├── build_standalone.py         # Rebuilds the standalone file
+│   ├── build_release.py            # Zips the game for players into dist/
 │   ├── playtest.js                 # A bot that plays the game, for balance checks
 │   └── sfx/                        # The sound designs
 └── src/
@@ -117,7 +125,7 @@ Fruit Shoot/
     ├── fx.js, sprites.js, icons.js
     ├── audio.js, music.js
     ├── ui.js            # HUD and menus
-    └── progression.js, achievements.js, challenges.js, settings.js, profiles.js
+    └── progression.js, achievements.js, challenges.js, settings.js, profiles.js, storage.js, rng.js
 ```
 
 **After changing the game,** rebuild the standalone file:
@@ -125,6 +133,8 @@ Fruit Shoot/
 ```bash
 python tools/build_standalone.py
 ```
+
+To send the game to someone, run `python tools/build_release.py` and share `dist/Fruit-Shoot.zip`.
 
 **To check balance,** open the game through the server and run this in the browser console. Your save is put back afterwards.
 

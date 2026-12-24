@@ -2,10 +2,10 @@
 import { GameState, WORLD, c, inView } from './state.js';
 import { Settings } from './settings.js';
 import { AudioEngine } from './audio.js';
+import { rand, pick } from './rng.js';
+export { rand, pick };
 
 const TAU = Math.PI * 2;
-export const rand = (a, b) => a + Math.random() * (b - a);
-export const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /** Remove index i without shifting the array. */

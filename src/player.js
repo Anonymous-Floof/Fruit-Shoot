@@ -1,4 +1,5 @@
 /* src/player.js — the blender */
+import { random, seeded } from './rng.js';
 import { WEAPON_TYPES, UPGRADES, RECIPES, PICKUPS } from './config.js';
 import { GameState, WORLD, c } from './state.js';
 import { Settings } from './settings.js';
@@ -79,7 +80,7 @@ export class Player {
     gainRandomUpgrade(rarity) {
         const pool = UPGRADES.filter((u) => u.rarity === rarity && !u.weapon && (!u.isVisible || u.isVisible(this)));
         if (!pool.length) return;
-        const u = pick(pool);
+        const u = seeded(`gift:${GameState.nth('gift')}`, () => pick(pool));
         this.gainUpgrade(u);
         UIManager.toast({ icon: u.icon, title: rarity + ' found', name: u.name, sub: u.desc });
     }
@@ -140,7 +141,7 @@ export class Player {
             return false;
         }
         if (this.invincibilityTimer > 0) return false;
-        if (!GameState.mutatorEffects.noEvasion && Math.random() < this.evasion) {
+        if (!GameState.mutatorEffects.noEvasion && random() < this.evasion) {
             this.invincibilityTimer = 350;
             FX.text(this.x, this.y - 40, 'Slipped!', '#ffffff', 24); FX.pulse(this, '#ffffff', { to: 55, ms: 260, width: 4 });
             return false;
@@ -181,7 +182,7 @@ export class Player {
     update(dt) {
         const keys = GameState.keys;
         if (this.invincibilityTimer > 0) this.invincibilityTimer -= dt;
-        if (this.sugarTimer > 0) { this.sugarTimer -= dt; if (Math.random() < 0.25) FX.sparks(this.x, this.y + 10, '#ffd23f', 1, 4); }
+        if (this.sugarTimer > 0) { this.sugarTimer -= dt; if (random() < 0.25) FX.sparks(this.x, this.y + 10, '#ffd23f', 1, 4); }
         this.hurtFlash *= 0.9; this.recoil *= 0.82;
         this.siphonBudget = Math.min(this.recipes.has('blood_punch') ? 8 : 5, this.siphonBudget + (this.recipes.has('blood_punch') ? 8 : 5) * dt / 1000);
         if (this.regen > 0 && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + this.regen * dt / 1000);
@@ -332,8 +333,8 @@ export class Player {
         const count = this.shotsPerAttack();
         const step = (w.spread || (w.returns ? 0.3 : 0.1)) * this.spreadMult;
         for (let i = 0; i < count; i++) {
-            const a = aim + (i - (count - 1) / 2) * step + (w.jitter ? (Math.random() - 0.5) * 2 * w.jitter : 0);
-            const sp = w.speed * this.bulletSpeedMult * (w.pelletCount ? 0.88 + Math.random() * 0.24 : 1);
+            const a = aim + (i - (count - 1) / 2) * step + (w.jitter ? (random() - 0.5) * 2 * w.jitter : 0);
+            const sp = w.speed * this.bulletSpeedMult * (w.pelletCount ? 0.88 + random() * 0.24 : 1);
             const pierce = 1 + (w.pierce || 0) + this.bonusPierce;
             spawnProjectile({
                 x: this.x + Math.cos(a) * 26, y: this.y + Math.sin(a) * 26, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, speed: sp,

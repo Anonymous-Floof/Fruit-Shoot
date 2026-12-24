@@ -1,7 +1,8 @@
 /* src/ui.js — HUD, menus and the in-run choice screens */
 import { GameState } from './state.js';
 import { WEAPON_TYPES, UPGRADES, CLASSES, BLESSINGS, CURSES, RANDOM_EVENTS, ENEMY_TYPES, BOSS_INFO, RECIPES, STAGES, WAVES_PER_STAGE } from './config.js';
-import { Progression, PERMANENT_UPGRADES, UNLOCKABLE_WEAPONS, PRESTIGE_UPGRADES } from './progression.js';
+import { newSeed, readCode, challengeCode, seeded, seededBy, random, shuffled, pick } from './rng.js';
+import { Progression, seedKey, PERMANENT_UPGRADES, UNLOCKABLE_WEAPONS, PRESTIGE_UPGRADES } from './progression.js';
 import { ACHIEVEMENTS } from './achievements.js';
 import { DailyChallengeManager } from './challenges.js';
 import { AudioEngine } from './audio.js';
@@ -9,6 +10,7 @@ import { Music } from './music.js';
 import { Settings } from './settings.js';
 import { icon } from './icons.js';
 import { portrait } from './sprites.js';
+import { Storage } from './storage.js';
 import { Profiles, AVATARS, MAX_PROFILES, MAX_NAME } from './profiles.js';
 import { FX, SIGNAL } from './fx.js';
 import { goEndless } from './director.js';
@@ -23,7 +25,17 @@ const face = (id, size = 128) => { const e = ENEMY_TYPES.find((k) => k.id === id
 const RARITY = { Common: '#c9d3e0', Rare: '#57b8ff', Legendary: '#ffc02e', Mythic: '#ff4d9d' };
 const FX_ICONS = [['hasBurn', 'flame', '#ff8c42', 'Citrus Burn'], ['hasChill', 'snow', '#7fdfff', 'Freeze Dried'], ['hasStaticField', 'bolt', '#ffe14d', 'Electric Zest'], ['hasVampiric', 'drop', '#ff4d6d', 'Blood Orange'], ['hasHoming', 'homing', '#ff9ff3', 'Heat Seeking'], ['hasChainExplosion', 'bomb', '#ff7a45', 'Chain Reaction'], ['hasFerment', 'bottle', '#b388ff', 'Fermentation'], ['hasThorns', 'thorn', '#c7e36a', 'Spiky Rind'], ['hasCitrusAura', 'aura', '#ffe14d', 'Citrus Aura'], ['hasPulpNova', 'nova', '#ffd97a', 'Pulp Nova'], ['hasStaticShell', 'shield', '#7fefff', 'Static Shell']];
 
+/** Works on a page opened straight from disk too, where the clipboard API may be missing. */
+async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
+    const box = document.createElement('textarea'); box.value = text; box.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(box); box.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch { /* not allowed */ }
+    box.remove(); return ok;
+}
+
 export const UIManager = {
+    setup: {}, // the run being prepared: { seed, even, target, seeded, classId, weapon }
     queue: [], open: null, cache: {}, choices: [],
 
     formatScore: (s) => (s >= 1000 ? (s / 1000).toFixed(s >= 1e5 ? 0 : 1) + ' L' : Math.round(s) + ' ml'),
@@ -63,12 +75,24 @@ export const UIManager = {
             if (b && b !== this.hovered && !b.disabled) AudioEngine.play('ui_hover');
             this.hovered = b;
         });
-        $('startBtn').dataset.act = 'classes'; $('dailyBtn').dataset.act = 'daily';
+        $('startBtn').dataset.act = 'newRun'; $('seedBtn').dataset.act = 'seedForm'; $('dailyBtn').dataset.act = 'daily';
         this.showMainMenu();
     },
     actions: {
         menu() { AudioEngine.play('ui_back'); this.showMainMenu(); },
         classes() { AudioEngine.play('ui_click'); this.showClassSelect(); },
+        newRun() { AudioEngine.play('ui_click'); this.setup = { seed: newSeed() }; this.showClassSelect(); },
+        seedForm() { AudioEngine.play('ui_click'); this.renderSeedForm(this.setup.seeded ? this.setup : { seed: '', even: true }); },
+        randomSeed() { AudioEngine.play('ui_click'); this.setup.seed = newSeed(); this.setup.target = 0; $('seedInput').value = this.setup.seed; this.renderSeedInfo(); },
+        toggleEven() { AudioEngine.play('ui_click'); this.setup.even = !this.setup.even; this.setup.target = 0; this.renderSeedInfo(); },
+        seedNext() { if (!this.setup.seed) return AudioEngine.play('ui_error'); AudioEngine.play('ui_click'); this.showClassSelect(); },
+        replaySeed({ seed, even }) { AudioEngine.play('ui_click'); this.renderSeedForm({ seed, even: even === '1' }); },
+        async copyChallenge() {
+            const code = challengeCode(GameState.seed, GameState.even, GameState.score);
+            const ok = await copyText(`I juiced ${this.formatScore(GameState.score)} in Fruit Shoot! (wave ${GameState.currentWave}). Think you can beat it? Open Seeded run and paste this: ${code}`);
+            AudioEngine.play(ok ? 'ui_buy' : 'ui_error');
+            if ($('copyBtn')) $('copyBtn').textContent = ok ? 'Copied!' : code;
+        },
         daily() { AudioEngine.play('ui_click'); this.showDaily(); },
         shop() { AudioEngine.play('ui_click'); this.renderShop(); },
         achievements() { AudioEngine.play('ui_click'); this.renderAchievements(); },
@@ -76,12 +100,12 @@ export const UIManager = {
         recipes() { AudioEngine.play('ui_click'); this.panel('Recipes', this.recipeList(), { footer: this.backButton(), cls: 'grid-2' }); },
         history() { AudioEngine.play('ui_click'); this.renderHistory(); },
         settings() { AudioEngine.play('ui_click'); this.panel('Settings', this.settingsHtml(true), { footer: this.backButton() }); this.bindSettings(); },
-        pickClass({ id }) { AudioEngine.play('ui_click'); Progression.data.selectedClass = id; Progression.save(); this.showClassSelect(); },
-        pickWeapon({ id }) { AudioEngine.play('ui_click'); Progression.selectWeapon(id); this.showClassSelect(); },
+        pickClass({ id }) { AudioEngine.play('ui_click'); if (this.setup.even) this.setup.classId = id; else { Progression.data.selectedClass = id; Progression.save(); } this.showClassSelect(); },
+        pickWeapon({ id }) { AudioEngine.play('ui_click'); if (this.setup.even) this.setup.weapon = id; else Progression.selectWeapon(id); this.showClassSelect(); },
         modifiers() { AudioEngine.play('ui_click'); this.showModifiers(); },
         pickBlessing({ id }) { AudioEngine.play('ui_click'); GameState.activeBlessing = BLESSINGS.find((b) => b.id === id); this.renderModifiers(); },
         toggleCurse() { AudioEngine.play('ui_click'); GameState.activeCurse = GameState.activeCurse ? null : this.offeredCurse; this.renderModifiers(); },
-        play() { AudioEngine.play('upgrade'); initGame(); },
+        play() { AudioEngine.play('upgrade'); const { seed, even, target, classId, weapon } = this.setup; initGame({ seed, even, classId, weapon, target: target || (this.setup.seeded && this.seedBoard(seed, even)[0]?.best.score) || 0 }); /* no challenge: chase the best score here */ },
         playDaily() { AudioEngine.play('upgrade'); initGame({ daily: true }); },
         buy({ kind, id }) {
             const ok = kind === 'weapon' ? Progression.unlockWeapon(id) : kind === 'prestige' ? Progression.purchasePrestigeUpgrade(id) : Progression.purchaseUpgrade(id);
@@ -130,6 +154,7 @@ export const UIManager = {
         GameState.gameActive = false;
         $('hud').classList.add('hidden');
         $('whoBtn').innerHTML = `<img src="${face(Profiles.active.avatar)}" alt=""><span><small>Playing as</small><b>${esc(Profiles.active.name)}</b></span><em>Switch</em>`;
+        $('noSave').classList.toggle('hidden', Storage.persistent); $('whoBtn').classList.toggle('hidden', !Storage.persistent);
         this.show('viewMain');
         Music.play('menu'); Music.setIntense(false);
     },
@@ -156,6 +181,11 @@ export const UIManager = {
         this.set('xp', ((p.xp / p.xpToNextLevel) * 100).toFixed(1), (v) => { $('xpBar').style.width = v + '%'; });
         this.set('lv', p.level, (v) => { $('lvlEl').textContent = v; });
         this.set('score', this.formatScore(GameState.score), (v) => { $('scoreEl').textContent = v; });
+        if (GameState.target) {
+            const beaten = GameState.score > GameState.target;
+            if (beaten && !GameState.targetBeaten) { GameState.targetBeaten = true; AudioEngine.play('recipe'); FX.flashEdge('reward', 900, 0.8); this.toast({ icon: 'trophy', title: 'Score beaten', name: this.formatScore(GameState.target), sub: 'You’re in the lead now', kind: 'award' }); }
+        }
+        this.set('target', GameState.target ? (GameState.targetBeaten ? 'In the lead!' : `Beat ${this.formatScore(GameState.target)}`) : '', (v) => { $('targetEl').textContent = v; $('targetEl').classList.toggle('beaten', GameState.targetBeaten); });
         const bonus = Math.min(50, Math.floor(GameState.combo / 10) * 5);
         this.set('combo', GameState.combo >= 5 ? `${GameState.combo}× combo${bonus ? ` <small>+${bonus}% vitamins</small>` : ''}` : '', (v) => { $('comboEl').innerHTML = v; });
         this.set('comboLeft', GameState.combo >= 5 ? (GameState.activeBoss ? 100 : Math.round(100 - (GameState.comboTimer / GameState.comboDecayTime) * 100)) : 0, (v) => { $('comboTime').style.width = v + '%'; $('comboTime').classList.toggle('low', v < 35); });
@@ -235,7 +265,13 @@ export const UIManager = {
         p.invincibilityTimer = Math.max(p.invincibilityTimer, 900); // a moment to find your feet
     },
 
+    /** The same seed offers the same rolls for each pick; what's left to choose from depends on your build. */
     rollCards() {
+        const m = this.open;
+        m.n ??= GameState.nth('pick:' + m.type); m.rolls = (m.rolls || 0) + 1;
+        seeded(`pick:${m.type}:${m.n}:${m.rolls}`, () => this.dealCards());
+    },
+    dealCards() {
         const p = GameState.player, type = this.open.type;
         let n = type === 'boss' ? 3 : p.upgradeChoices;
         if (GameState.mutatorEffects.limitedUpgrades) n = Math.min(n, 2);
@@ -244,14 +280,15 @@ export const UIManager = {
         const odds = type === 'boss' ? { Mythic: 0.14 * luck, Legendary: 1 } : type === 'rare' ? { Mythic: 0.03 * luck, Legendary: 0.2, Rare: 1 } : { Mythic: 0.012 * luck, Legendary: (0.06 + late) * luck, Rare: 0.3 + late };
         this.choices = [];
         for (let i = 0; i < n; i++) {
-            let roll = Math.random(), rarity = 'Common';
+            let roll = random(), rarity = 'Common';
             for (const r of ['Mythic', 'Legendary', 'Rare']) { if (roll < (odds[r] || 0)) { rarity = r; break; } roll -= odds[r] || 0; }
             // Fall back to a neighbouring rarity rather than showing an empty slot
             const order = [rarity, 'Rare', 'Common', 'Legendary', 'Mythic'];
+            // Dealt from one shuffled deck, so on a seed two different builds still see mostly the same cards
+            const deck = shuffled(UPGRADES), noWeapon = random() < 0.6 || this.choices.some((k) => k.weapon);
             for (const r of order) {
-                const weaponShown = this.choices.some((k) => k.weapon);
-                const pool = visible.filter((u) => u.rarity === r && !this.choices.includes(u) && !(u.weapon && (weaponShown || Math.random() < 0.6)));
-                if (pool.length) { this.choices.push(pool[Math.floor(Math.random() * pool.length)]); break; }
+                const card = deck.find((u) => u.rarity === r && visible.includes(u) && !this.choices.includes(u) && !(u.weapon && noWeapon));
+                if (card) { this.choices.push(card); break; }
             }
         }
     },
@@ -273,7 +310,7 @@ export const UIManager = {
         $('upgradeControls').innerHTML = `<button class="btn ghost" data-act="reroll" ${p.rerolls > 0 ? '' : 'disabled'}>${icon('dice')}Re-roll (${p.rerolls}) <kbd>R</kbd></button><button class="btn ghost" data-act="skip">Skip for +${skip} re-roll${skip > 1 ? 's' : ''}</button>`;
     },
     showEvent() {
-        const e = this.event = RANDOM_EVENTS[Math.floor(Math.random() * RANDOM_EVENTS.length)];
+        const e = this.event = seeded(`event:${GameState.nth('event')}`, () => pick(RANDOM_EVENTS));
         $('upgradeTitle').textContent = e.title; $('upgradeSub').textContent = e.desc;
         $('upgradeCards').innerHTML = e.options.map((o, i) => `<button class="card event" data-act="choose" data-i="${i}" style="--c:#c77dff;--i:${i}"><kbd>${i + 1}</kbd><span class="card-icon">${icon(o.icon)}</span><h3>${o.label}</h3><p>${o.sublabel}</p></button>`).join('');
         $('upgradeControls').innerHTML = '';
@@ -324,7 +361,7 @@ export const UIManager = {
             const pct = (v) => Math.round(v * 100) + '%';
             body = `<div><h4>${w.name}</h4>${row('Damage per shot', dmg.toFixed(dmg < 20 ? 1 : 0))}${row('Shots', w.isBeam ? 'Beam' : shots)}${row('Estimated DPS', nf(dmg * shots * (1000 / w.fireDelay) * p.fireRate()))}${row('Fire rate', pct(p.fireRateMult))}${row('Pierce', w.returns ? 'All' : (w.pierce || 0) + p.bonusPierce)}${row('Bounces', p.bounces)}${row('Critical chance', pct(p.critChance))}
                 <h4>Blender</h4>${row('Move speed', pct(p.speedMult))}${row('Damage taken', pct(Math.max(0.5, p.armorMult)))}${row('Evasion', pct(p.evasion))}${row('Regeneration', p.regen.toFixed(1) + ' HP/s')}${row('Re-rolls', p.rerolls)}</div>
-                <div><h4>Installed parts</h4>${this.partsHtml(p.upgradeHistory)}${GameState.activeCurse ? `<h4>Modifiers</h4>${row('Curse', GameState.activeCurse.name)}` : ''}${GameState.activeBlessing ? row('Blessing', GameState.activeBlessing.name) : ''}</div>`;
+                <div><h4>Installed parts</h4>${this.partsHtml(p.upgradeHistory)}${GameState.activeCurse ? `<h4>Modifiers</h4>${row('Curse', GameState.activeCurse.name)}` : ''}${GameState.activeBlessing ? row('Blessing', GameState.activeBlessing.name) : ''}${GameState.isDailyChallenge ? '' : row('Seed', GameState.seed)}${GameState.even ? row('Even start', 'On') : ''}</div>`;
         } else if (tab === 'recipes') { body = this.recipeList(p); cls = 'grid-2'; } else body = this.settingsHtml(false);
         const tabs = [['stats', 'Stats'], ['recipes', 'Recipes'], ['settings', 'Settings']].map(([id, l]) => `<button class="tab ${id === tab ? 'on' : ''}" data-act="tab" data-tab="${id}">${l}</button>`).join('');
         this.panel('Paused', body, { extra: `<div class="tabs">${tabs}</div>`, cls, footer: `<button class="btn" data-act="resume">Resume</button><button class="btn ghost" data-act="quit">End run</button>` });
@@ -382,22 +419,21 @@ export const UIManager = {
 
     // ─── Before a run ───────────────────────────────────────────────────────
     showClassSelect() {
-        const unlocked = Progression.data.unlockedWeapons;
-        let sel = CLASSES.find((k) => k.id === Progression.data.selectedClass) || CLASSES[0];
+        const run = this.setup, unlocked = run.even ? Object.keys(WEAPON_TYPES) : Progression.data.unlockedWeapons;
+        let sel = CLASSES.find((k) => k.id === ((run.even && run.classId) || Progression.data.selectedClass)) || CLASSES[0];
         if (sel.requiresWeapon && !unlocked.includes(sel.requiresWeapon)) sel = CLASSES[0];
         const cards = CLASSES.map((k) => {
             const locked = k.requiresWeapon && !unlocked.includes(k.requiresWeapon);
             return `<button class="pick ${k === sel ? 'on' : ''}" data-act="pickClass" data-id="${k.id}" ${locked ? 'disabled' : ''}>${icon(locked ? 'lock' : k.icon)}<h4>${k.name}</h4><p>${k.desc}</p>${locked ? `<em>Unlock ${WEAPON_TYPES[k.requiresWeapon].name} in the shop</em>` : ''}</button>`;
         }).join('');
-        const fixed = sel.requiresWeapon, cur = fixed ? sel.weapon : Progression.data.selectedWeapon;
+        const fixed = sel.requiresWeapon, cur = fixed ? sel.weapon : (run.even && run.weapon) || Progression.data.selectedWeapon;
         const guns = UNLOCKABLE_WEAPONS.map((w) => { const t = WEAPON_TYPES[w.id], own = unlocked.includes(w.id); return `<button class="gun ${w.id === cur ? 'on' : ''}" data-act="pickWeapon" data-id="${w.id}" title="${t.desc}" ${!own || fixed ? 'disabled' : ''} style="--c:${t.color}">${icon(own ? t.icon : 'lock')}<span>${t.name}</span></button>`; }).join('');
         this.panel('Choose your style', `<div class="picks">${cards}</div><h4 class="sub">Starting weapon${fixed ? ` <small>${sel.name} always starts with ${WEAPON_TYPES[sel.weapon].name}</small>` : ''}</h4><div class="guns">${guns}</div>`,
-            { footer: this.backButton() + `<button class="btn" data-act="modifiers">Next</button>` });
-        Progression.data.selectedClass = sel.id;
+            { extra: run.seeded ? `<div class="wallet">${icon('dice')}${run.seed}</div>` : '', footer: (run.seeded ? `<button class="btn ghost" data-act="seedForm">${icon('back')}Back</button>` : this.backButton()) + `<button class="btn" data-act="modifiers">Next</button>` });
+        if (run.even) { run.classId = sel.id; run.weapon = cur; } else Progression.data.selectedClass = sel.id;
     },
     showModifiers() {
-        this.offeredCurse = CURSES[Math.floor(Math.random() * CURSES.length)];
-        this.offeredBlessings = [...BLESSINGS].sort(() => Math.random() - 0.5).slice(0, 3);
+        seededBy(this.setup.seed, 'offer', () => { this.offeredCurse = pick(CURSES); this.offeredBlessings = shuffled(BLESSINGS).slice(0, 3); });
         GameState.activeCurse = null; GameState.activeBlessing = this.offeredBlessings[0];
         this.renderModifiers();
     },
@@ -407,10 +443,41 @@ export const UIManager = {
             <h4 class="sub">Take a curse for +25% Essence?</h4><button class="pick bad wide ${on ? 'on' : ''}" data-act="toggleCurse" aria-pressed="${on}">${icon(k.icon)}<div><h4>${k.name}</h4><p>${k.desc}</p></div><em>${on ? 'Accepted' : 'Declined'}</em></button>`,
         { footer: `<button class="btn ghost" data-act="classes">${icon('back')}Back</button><button class="btn" data-act="play">Start blending</button>` });
     },
+    // ─── Seeded runs ────────────────────────────────────────────────────────
+    renderSeedForm(run) {
+        this.setup = { ...run, seeded: true };
+        this.panel('Seeded run', `<p class="lead">The same seed gives the same arenas, fruit, bosses and upgrade offers. Replay one, or race a friend on it.</p>
+            <label class="name-field"><span>Seed or challenge code</span><input id="seedInput" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="Type any word, or paste a code" value="${this.setup.seed}"></label><div id="seedInfo"></div>`,
+        { footer: this.backButton() + `<button class="btn alt" data-act="randomSeed">${icon('dice')}Random</button><button class="btn" id="seedNext" data-act="seedNext">Next</button>` });
+        const box = $('seedInput');
+        box.addEventListener('input', () => {
+            const got = readCode(box.value), run = this.setup;
+            if (got.target !== undefined) { Object.assign(run, got); box.value = got.seed; } // a challenge brings its own rules
+            else if (got.seed !== run.seed) { run.seed = got.seed; run.target = 0; }
+            this.renderSeedInfo();
+        });
+        box.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('seedNext').click(); });
+        this.renderSeedInfo(); box.focus();
+    },
+    renderSeedInfo() {
+        const run = this.setup, board = run.seed ? this.seedBoard(run.seed, run.even) : [];
+        $('seedNext').disabled = !run.seed;
+        $('seedInfo').innerHTML = `${run.target ? `<div class="reward">${icon('target')}Challenge accepted: beat ${this.formatScore(run.target)}</div>` : ''}
+            <label class="setting"><span>Even start<small>Shop upgrades are off, and every class and weapon is open, so everyone starts equal</small></span><input type="checkbox" class="switch" data-act="toggleEven" ${run.even ? 'checked' : ''}></label>
+            ${board.length ? `<h4 class="sub">Best on this seed <small>${run.even ? 'Even start' : 'With shop upgrades'}</small></h4>${this.boardHtml(board)}` : ''}`;
+    },
+    /** Every profile's best on a seed, highest first. */
+    seedBoard(seed, even) {
+        const key = seedKey(seed, even);
+        return Profiles.list.map((p) => ({ p, best: (p.id === Profiles.activeId ? Progression.data : Profiles.read('progress', p.id))?.seedBests?.[key] })).filter((r) => r.best).sort((a, b) => b.best.score - a.best.score);
+    },
+    boardHtml(board) {
+        return board.map(({ p, best }, i) => `<div class="rank ${p.id === Profiles.activeId ? 'me' : ''}"><b>${i + 1}</b><img src="${face(p.avatar)}" alt=""><span>${esc(p.name)}<small>${(CLASSES.find((k) => k.id === best.classId) || CLASSES[0]).name} · wave ${best.wave}${best.victory ? ' · won' : ''}</small></span><b>${this.formatScore(best.score)}</b></div>`).join('');
+    },
     showDaily() {
         const ch = DailyChallengeManager.getTodaysChallenge(), done = DailyChallengeManager.isTodayCompleted(), d = String(ch.date);
         const date = new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6)).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-        this.panel('Daily challenge', `<p class="lead">${date}. Everyone gets the same rules today.</p>${ch.mutators.map((m) => `<div class="mutator"><b>${m.name}</b><span>${m.desc}</span></div>`).join('')}
+        this.panel('Daily challenge', `<p class="lead">${date}. Everyone gets the same rules, arenas and fruit today.</p>${ch.mutators.map((m) => `<div class="mutator"><b>${m.name}</b><span>${m.desc}</span></div>`).join('')}
             <div class="reward ${done ? 'done' : ''}">${icon(done ? 'check' : 'essence')}${done ? `Reward collected. Best yield: ${this.formatScore(DailyChallengeManager.getTodaysBestScore())}` : `Beat the first boss to earn +${ch.bonusEssence} Essence`}</div>`,
         { footer: this.backButton() + `<button class="btn alt" data-act="playDaily">Start daily</button>` });
     },
@@ -447,7 +514,7 @@ export const UIManager = {
     renderHistory() {
         const d = Progression.data, runs = d.runHistory || [];
         const totals = `<div class="totals">${[['Runs', nf(d.totalRuns)], ['Fruit juiced', nf(d.totalKills)], ['Best yield', this.formatScore(d.highestScore)], ['Best wave', d.highestWave || 0], ['Best combo', nf(d.bestCombo) + '×']].map(([k, v]) => `<div><b>${v}</b><small>${k}</small></div>`).join('')}</div>`;
-        this.panel('Run history', totals + (runs.length ? runs.map((r) => { const cls = CLASSES.find((k) => k.id === r.classId) || CLASSES[0]; return `<div class="run">${icon(cls.icon)}<div><h4>${this.formatScore(r.score)}${r.victory ? ' <em>Won</em>' : ''}</h4><p>${cls.name} · level ${r.level} · wave ${r.wave ?? '?'} · ${nf(r.kills)} kills · ${r.bossKills} boss${r.bossKills === 1 ? '' : 'es'} · ${clock(r.playtime)}</p></div><small>${new Date(r.date).toLocaleDateString()}</small></div>`; }).join('') : '<p class="muted">No runs yet.</p>'), { footer: this.backButton() });
+        this.panel('Run history', totals + (runs.length ? runs.map((r) => { const cls = CLASSES.find((k) => k.id === r.classId) || CLASSES[0]; return `<div class="run">${icon(cls.icon)}<div><h4>${this.formatScore(r.score)}${r.victory ? ' <em>Won</em>' : ''}</h4><p>${cls.name} · level ${r.level} · wave ${r.wave ?? '?'} · ${nf(r.kills)} kills · ${r.bossKills} boss${r.bossKills === 1 ? '' : 'es'} · ${clock(r.playtime)}</p></div><small>${r.seed ? `<button class="link" data-act="replaySeed" data-seed="${esc(r.seed)}" data-even="${r.even ? 1 : 0}">${esc(r.seed)}</button>` : ''}${new Date(r.date).toLocaleDateString()}</small></div>`; }).join('') : '<p class="muted">No runs yet.</p>'), { footer: this.backButton() });
     },
 
     // ─── End of a run ───────────────────────────────────────────────────────
@@ -468,7 +535,7 @@ export const UIManager = {
         }
         const time = Math.floor(GameState.time / 1000);
         const { essence, prevBest } = Progression.endRun(GameState.score, p.level, s.kills, s.bossKills, GameState.maxCombo, time, {
-            wave: GameState.currentWave, classId: Progression.data.selectedClass, curseId: GameState.activeCurse?.id || null, blessingId: GameState.activeBlessing?.id || null,
+            wave: GameState.currentWave, classId: GameState.classId, seed: GameState.isDailyChallenge ? null : GameState.seed, even: GameState.even, curseId: GameState.activeCurse?.id || null, blessingId: GameState.activeBlessing?.id || null,
             damageDealt: Math.round(s.damageDealt), damageTaken: s.damageTaken, eliteKills: s.eliteKills, victory,
         });
         this.summary = { victory, quit, daily, essence, prevBest, time };
@@ -480,10 +547,17 @@ export const UIManager = {
         const list = (items) => `<div class="parts">${items}</div>`;
         const body = tab === 'build' ? this.damageHtml() + `<h4 class="sub">Parts</h4>${list(this.partsHtml(p.upgradeHistory))}` + (p.recipes.size ? `<h4 class="sub">Recipes</h4>${list(RECIPES.filter((r) => p.recipes.has(r.id)).map((r) => `<div class="part" style="--c:#c77dff">${icon(r.icon)}<span>${r.name}</span></div>`).join(''))}` : '')
             : this.runCardHtml() + `<div class="cells">${cell('Yield', this.formatScore(GameState.score), GameState.score > best.score)}${cell('Time', clock(m.time))}${cell('Level', p.level, p.level > best.level)}${cell('Waves', GameState.currentWave, GameState.currentWave > best.wave)}${cell('Fruit juiced', nf(s.kills))}${cell('Bosses', s.bossKills)}${cell('Best combo', GameState.maxCombo + '×', GameState.maxCombo > best.combo)}${cell('Damage dealt', short(s.damageDealt))}${cell('Damage taken', nf(s.damageTaken))}</div>
-               ${s.achievements.length ? `<div class="earned"><small>New achievements</small>${s.achievements.map((a) => `<span title="${a.desc}">${icon(a.icon)}${a.name}</span>`).join('')}</div>` : ''}<div class="payout"><div>${icon('essence')}<b>+${nf(m.essence + s.achievementEssence + m.daily)}</b> Essence</div><small>${[`Run +${m.essence}${GameState.activeCurse ? ' (cursed ×1.25)' : ''}`, s.achievementEssence ? `Achievements +${s.achievementEssence}` : '', m.daily ? `Daily +${m.daily}` : ''].filter(Boolean).join(' · ')}</small></div>`;
+               ${s.achievements.length ? `<div class="earned"><small>New achievements</small>${s.achievements.map((a) => `<span title="${a.desc}">${icon(a.icon)}${a.name}</span>`).join('')}</div>` : ''}<div class="payout"><div>${icon('essence')}<b>+${nf(m.essence + s.achievementEssence + m.daily)}</b> Essence</div><small>${GameState.currentWave < 1 ? 'Clear a wave to earn Essence from a run' : [`Run +${m.essence}${GameState.activeCurse ? ' (cursed ×1.25)' : ''}`, s.achievementEssence ? `Achievements +${s.achievementEssence}` : '', m.daily ? `Daily +${m.daily}` : ''].filter(Boolean).join(' · ')}</small></div>${GameState.isDailyChallenge ? '' : this.seedRowHtml()}`;
         const tabs = [['summary', 'Summary'], ['build', 'Build']].map(([id, l]) => `<button class="tab ${id === tab ? 'on' : ''}" data-act="summaryTab" data-tab="${id}">${l}</button>`).join('');
-        const again = GameState.isDailyChallenge ? 'daily' : 'classes';
+        const again = GameState.isDailyChallenge ? 'daily' : 'newRun';
         this.panel(m.victory ? 'Juice overflow!' : m.quit ? 'Run ended' : 'Blender broken', body, { extra: `<div class="tabs">${tabs}</div>`, footer: `<button class="btn ghost" data-act="menu">Menu</button><button class="btn ghost" data-act="shop">${icon('cart')}Shop</button><button class="btn" data-act="${again}">Play again</button>` });
+    },
+    /** The seed, a code to send, and how this run ranks among the profiles here. */
+    seedRowHtml() {
+        const { seed, even, target, score } = GameState, board = this.seedBoard(seed, even), done = GameState.currentWave >= 1;
+        const verdict = target && done ? (score > target ? `<em class="won">Beat the ${this.formatScore(target)} target</em>` : `<em>${this.formatScore(target - score)} short of the target</em>`) : '';
+        return `<div class="seed-row">${icon('dice')}<div><small>Seed${even ? ' · even start' : ''}</small><b>${seed}</b></div>${verdict}
+            <button class="btn ghost" data-act="replaySeed" data-seed="${seed}" data-even="${even ? 1 : 0}">Same seed</button>${done ? '<button class="btn alt" id="copyBtn" data-act="copyChallenge">Copy challenge</button>' : ''}</div>${board.length > 1 ? this.boardHtml(board) : ''}`;
     },
     /** What ended the run, and what you took into it. */
     runCardHtml() {
@@ -493,7 +567,7 @@ export const UIManager = {
             const name = typeof by === 'string' ? by : `${by.elite ? by.elite.name + ' ' : ''}${by.bossName || by.config?.name || 'Small fry'}`;
             left = `<div class="killer">${typeof by === 'string' ? icon('skull') : `<img src="${portrait(by.id, by.color, 128)}" alt="">`}<div><small>Defeated by</small><b>${name}</b></div></div>`;
         } else if (m.victory) left = `<div class="killer won">${icon('trophy')}<div><small>Juicing Hour</small><b>Survived</b></div></div>`;
-        const cls = CLASSES.find((k) => k.id === Progression.data.selectedClass) || CLASSES[0], w = WEAPON_TYPES[p.currentWeapon];
+        const cls = CLASSES.find((k) => k.id === GameState.classId) || CLASSES[0], w = WEAPON_TYPES[p.currentWeapon];
         const tag = (ic, label, c) => `<span style="--c:${c}">${icon(ic)}${label}</span>`;
         const load = [tag(cls.icon, cls.name, '#ff9f1c'), tag(w.icon, w.name, w.color)];
         if (GameState.activeBlessing) load.push(tag(GameState.activeBlessing.icon, GameState.activeBlessing.name, '#8be04e'));

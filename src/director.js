@@ -1,4 +1,5 @@
 /* src/director.js — run flow: waves, spawns, bosses, travel, the Juicing Hour */
+import { random, seeded, shuffled } from './rng.js';
 import { STAGES, WAVES_PER_STAGE, ENEMY_BY_ID, ENEMY_TYPES } from './config.js';
 import { GameState, WORLD, VIEW, inView, centerCamera } from './state.js';
 import { World } from './world.js';
@@ -69,7 +70,7 @@ function poolFor() {
     return list;
 }
 function choose(list) {
-    let roll = Math.random() * list.reduce((s, [, w]) => s + w, 0);
+    let roll = random() * list.reduce((s, [, w]) => s + w, 0);
     for (const [id, w] of list) { if (roll < w) return id; roll -= w; }
     return list[0][0];
 }
@@ -78,7 +79,7 @@ function spawnPoint() {
     const p = GameState.player, d = Math.hypot(VIEW.w, VIEW.h) / 2 + 40;
     let best = null;
     for (let i = 0; i < 14; i++) {
-        const a = Math.random() * TAU, x = clamp(p.x + Math.cos(a) * d, 25, WORLD.w - 25), y = clamp(p.y + Math.sin(a) * d, 25, WORLD.h - 25);
+        const a = random() * TAU, x = clamp(p.x + Math.cos(a) * d, 25, WORLD.w - 25), y = clamp(p.y + Math.sin(a) * d, 25, WORLD.h - 25);
         const far = Math.hypot(x - p.x, y - p.y);
         if (!inView(x, y, 30)) return [x, y];
         if (!best || far > best[2]) best = [x, y, far];
@@ -114,13 +115,15 @@ function updateSpawns(dt, rate = 1, cap = maxAlive(GameState.currentWave)) {
     const interval = GameState.enemies.length < cap * 0.3 ? every * 0.4 : every;
     if (spawnTimer >= interval && GameState.enemies.length < cap) {
         spawnTimer = 0;
-        const [x, y] = spawnPoint();
-        const id = choose(poolFor()), elite = w >= 1 && Math.random() < Math.min(0.3, 0.03 + w * 0.008);
-        const group = id === 'swarmer' ? 3 : 1 + (Math.random() < w * 0.03 ? 1 : 0);
-        for (let i = 0; i < group; i++) spawnEnemy(id, x + rand(-30, 30) * i, y + rand(-30, 30) * i, elite && i === 0);
+        seeded(`spawn:${w}:${GameState.nth('spawn' + w)}`, () => {
+            const id = choose(poolFor()), elite = w >= 1 && random() < Math.min(0.3, 0.03 + w * 0.008);
+            const group = id === 'swarmer' ? 3 : 1 + (random() < w * 0.03 ? 1 : 0);
+            const [x, y] = spawnPoint();
+            for (let i = 0; i < group; i++) spawnEnemy(id, x + rand(-30, 30) * i, y + rand(-30, 30) * i, elite && i === 0);
+        });
     }
     squadTimer -= dt;
-    if (squadTimer <= 0) { squadTimer = rand(13000, 19000); if (GameState.enemies.length < cap * 0.8) spawnSquad(); }
+    if (squadTimer <= 0) seeded(`squad:${GameState.nth('squad')}`, () => { squadTimer = rand(13000, 19000); if (GameState.enemies.length < cap * 0.8) spawnSquad(); });
 }
 
 // ─── Bosses ─────────────────────────────────────────────────────────────────
@@ -174,7 +177,7 @@ function beginJuicingHour() {
     const p = GameState.player;
     if (!GameState.mutatorEffects.noHeal) p.heal(p.maxHp * 0.5);
     GameState.phase = 'juicing';
-    const queue = STAGES.map((s) => s.boss).sort(() => Math.random() - 0.5);
+    const queue = seeded('juicing', () => shuffled(STAGES.map((s) => s.boss)));
     GameState.juicingHour = { active: true, timer: 90000, bossTimer: 2600, queue };
     AudioEngine.play('juicing_hour'); Music.setIntense(true);
     World.addCrates(5);
@@ -237,12 +240,12 @@ function onKill(e) {
 
     if (e.elite) {
         stats.eliteKills++;
-        if (e.elite.id === 'juicy' || Math.random() < 0.35) dropPickup(e.x, e.y);
+        seeded(`elite:${GameState.nth('elite')}`, () => { if (random() < 0.35 || e.elite.id === 'juicy') dropPickup(e.x, e.y); });
         if (e.elite.id === 'volatile') { GameState.telegraphs.push({ kind: 'circle', x: e.x, y: e.y, radius: 110, by: e, t: 0, ms: 700, color: SIGNAL.danger, done: () => { explosionFx(e.x, e.y, 110, '#ff5400'); if (Math.hypot(p.x - e.x, p.y - e.y) < 118) p.takeDamage(e.damage * 1.5); damageArea(e.x, e.y, 110, 60 + GameState.currentWave * 15, 6); } }); }
     }
     if (e.fuseBlown) { explosionFx(e.x, e.y, 95, '#ffb347'); if (Math.hypot(p.x - e.x, p.y - e.y) < 95 + 8) p.takeDamage(e.damage * 1.6); }
     if (e.burnTimer > 0 && p.recipes.has('moonshine')) { damageArea(e.x, e.y, 75, 22 * p.damageMult(), 3, { quiet: true, color: '#ff9f43', src: 'Moonshine' }); FX.sparks(e.x, e.y, '#ff7b00', 10, 9); }
-    if (p.hasChainExplosion && Math.random() < 0.2) {
+    if (p.hasChainExplosion && random() < 0.2) {
         explosionFx(e.x, e.y, 100, '#ff6b6b'); GameState.shake(4, 110);
         damageArea(e.x, e.y, 100, 38 * p.damageMult(), 5, { color: '#ff9a9a', src: 'Chain Reaction' });
         if (p.recipes.has('shrapnel_salad')) for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; spawnProjectile({ x: e.x, y: e.y, vx: Math.cos(a) * 11, vy: Math.sin(a) * 11, r: 5, color: '#ffd6a5', damage: 18 * p.damageMult(), pierce: 2, basePierce: 2, life: 700, src: 'Chain Reaction' }); }

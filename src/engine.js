@@ -1,4 +1,5 @@
 /* src/engine.js — the loop: fixed 60 Hz simulation, one render per frame */
+import { newSeed } from './rng.js';
 import { GameState, WORLD, VIEW, c, canvas, centerCamera } from './state.js';
 import { CLASSES, WEAPON_TYPES, PICKUPS } from './config.js';
 import { Player } from './player.js';
@@ -20,21 +21,23 @@ const TAU = Math.PI * 2;
 let lastFrame = 0, acc = 0, hudTimer = 0, achTimer = 0, looping = false;
 
 // ─── Starting a run ─────────────────────────────────────────────────────────
-export function initGame({ daily = false } = {}) {
+export function initGame({ daily = false, seed = '', even = false, target = 0, classId = Progression.data.selectedClass, weapon: chosen = Progression.data.selectedWeapon } = {}) {
     const { activeBlessing: blessing, activeCurse: curse } = GameState;
     GameState.reset();
     clearArcs();
+    GameState.seed = daily ? `DAILY${DailyChallengeManager.getTodaysChallenge().date}` : seed || newSeed();
+    GameState.even = even && !daily; GameState.target = target;
     GameState.activeBlessing = daily ? null : blessing;
     GameState.activeCurse = daily ? null : curse;
     for (const k in GameState.keys) GameState.keys[k] = false;
 
     const p = GameState.player = new Player(WORLD.w / 2, WORLD.h / 2);
-    Progression.applyPermanentUpgrades(p);
-    Progression.applyPrestigeUpgrades(p);
+    if (!GameState.even) { Progression.applyPermanentUpgrades(p); Progression.applyPrestigeUpgrades(p); }
 
-    const cls = CLASSES.find((k) => k.id === Progression.data.selectedClass) || CLASSES[0];
-    const weapon = cls.requiresWeapon ? cls.weapon : Progression.data.selectedWeapon;
-    p.setWeapon(WEAPON_TYPES[weapon] && Progression.data.unlockedWeapons.includes(weapon) ? weapon : 'default');
+    const cls = CLASSES.find((k) => k.id === classId) || CLASSES[0];
+    const weapon = cls.requiresWeapon ? cls.weapon : chosen;
+    GameState.classId = cls.id;
+    p.setWeapon(WEAPON_TYPES[weapon] && (GameState.even || Progression.data.unlockedWeapons.includes(weapon)) ? weapon : 'default');
     GameState.runStats.weaponsUsed.add(p.currentWeapon);
     cls.apply(p);
 
