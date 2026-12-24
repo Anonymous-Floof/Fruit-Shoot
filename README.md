@@ -88,7 +88,7 @@ Five classes, one blessing of three to choose from, and an optional curse for +2
 ### 💎 Between runs
 Runs scale hard on purpose. Early ones end in the middle arenas and pay for the shop; beating the Juicing Hour and reaching endless is the goal once you've unlocked everything.
 
-- **Essence** from runs, achievements and the daily challenge buys permanent upgrades and weapons. A run pays nothing until its first cleared wave, and later waves pay more
+- **Essence** from runs, achievements and the daily challenge buys permanent upgrades and weapons. A run pays nothing until you reach the first boss, and later waves pay more
 - **Prestige** once every permanent upgrade is maxed, for four exclusive upgrades
 - **Daily challenge** with the same rules, arenas and fruit for everyone that day
 - **47 achievements**, the last 10 runs, and lifetime totals

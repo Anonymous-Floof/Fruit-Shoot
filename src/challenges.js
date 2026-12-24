@@ -66,7 +66,7 @@ export const DailyChallengeManager = {
         this.currentChallenge = {
             date: getTodaySeed(),
             mutators: selectedMutators,
-            bonusEssence: 150 * mutatorCount,
+            bonusEssence: 50 * mutatorCount,
             seed: seed
         };
 

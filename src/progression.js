@@ -3,6 +3,9 @@
 import { Profiles } from './profiles.js';
 import { Storage } from './storage.js';
 
+/** Clearing this many waves (up to the first boss) is what makes it a run: before that it pays and counts for nothing. */
+export const PAID_WAVE = 3;
+
 /** Even starts and shop-upgraded runs of a seed have separate best scores. */
 export const seedKey = (seed, even) => `${seed}-${even ? 'E' : 'N'}`;
 
@@ -144,12 +147,11 @@ class ProgressionManager {
     }
 
     /** Essence for a finished run. A curse adds 25%, Vintage Reserve 25% a level.
-        Nothing before the first cleared wave, and each wave pays more than the last, so playing on
-        always beats restarting. */
-    essenceForRun({ level, wave, bossKills, eliteKills, cursed, victory }) {
-        if (wave < 1) return 0;
-        const waves = wave * 3 + (wave * (wave + 1)) / 2;
-        const base = (level - 1) * 3 + waves + bossKills * 30 + eliteKills + (victory ? 150 : 0);
+        Nothing until the first boss is reached, and each wave is worth more than the one before,
+        so quitting early to start again is always the slow way to earn. */
+    essenceForRun({ wave, bossKills, eliteKills, cursed, victory }) {
+        if (wave < PAID_WAVE) return 0;
+        const base = wave * (wave + 1) * 0.8 + bossKills * 20 + eliteKills + (victory ? 150 : 0);
         const vintage = this.data.prestigeUpgrades?.vintage_reserve || 0;
         return Math.floor(base * (cursed ? 1.25 : 1) * (1 + vintage * 0.25));
     }
@@ -201,7 +203,7 @@ class ProgressionManager {
 
     // End a run: record it and pay out its Essence
     endRun(score, level, kills, bossKills, combo, playtime, extraData = {}) {
-        const counts = (extraData.wave || 0) >= 1; // a run given up before the first wave isn't a run
+        const counts = (extraData.wave || 0) >= PAID_WAVE, listed = (extraData.wave || 0) >= 1;
         const prevBest = {
             score: this.data.highestScore,
             level: this.data.highestLevel,
@@ -253,8 +255,8 @@ class ProgressionManager {
             forScore: !!extraData.forScore,
         };
         if (!this.data.runHistory) this.data.runHistory = [];
-        if (counts) this.data.runHistory.unshift(runRecord);
-        if (counts && extraData.seed) this.recordSeed(runRecord);
+        if (listed) this.data.runHistory.unshift(runRecord);
+        if (listed && extraData.seed) this.recordSeed(runRecord);
         if (this.data.runHistory.length > 10) this.data.runHistory.pop();
 
         this.save();

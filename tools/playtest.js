@@ -67,7 +67,19 @@ function aim() {
     m.sy = (t.y + (t.vy || 0) * lead + (Math.random() - 0.5) * 34 - VIEW.y) * VIEW.cssScale;
 }
 
-export async function playtest({ runs = 3, weapon = 'default', perm = 0, maxMinutes = 30, god = false, untilWave = 99, endless = false, budgetMs = 20000, seed = '', even = false } = {}) {
+/** One career run: pays out, then buys the cheapest upgrades it can, like a player would. */
+function bank() {
+    const p = GameState.player, s = GameState.runStats, d = Progression.data;
+    const { essence } = Progression.endRun(GameState.score, p.level, s.kills, s.bossKills, GameState.maxCombo, GameState.time / 1000, { wave: GameState.currentWave, classId: 'juicer', eliteKills: s.eliteKills, victory: s.victory });
+    for (;;) {
+        const next = PERMANENT_UPGRADES.filter((u) => Progression.getUpgradeCost(u.id) <= d.essence).sort((a, b) => Progression.getUpgradeCost(a.id) - Progression.getUpgradeCost(b.id)).find((u) => Progression.purchaseUpgrade(u.id));
+        if (!next) break;
+    }
+    const total = PERMANENT_UPGRADES.reduce((n, u) => n + (u.cost * u.maxLevel * (u.maxLevel + 1)) / 2, 0), left = PERMANENT_UPGRADES.reduce((n, u) => { const l = d.permanentUpgrades[u.id] || 0; return n + (u.cost * (u.maxLevel * (u.maxLevel + 1) - l * (l + 1))) / 2; }, 0);
+    return `w${GameState.currentWave}${s.victory ? ' WIN' : ''} ${Math.round(GameState.time / 1000)}s run+${essence} ach+${s.achievementEssence} upgrades ${Math.round((1 - left / total) * 100)}%`;
+}
+
+export async function playtest({ runs = 3, weapon = 'default', perm = 0, maxMinutes = 30, god = false, untilWave = 99, endless = false, budgetMs = 20000, seed = '', even = false, career = false } = {}) {
     const save = Object.entries(localStorage), data = JSON.stringify(Progression.data), real = {};
     for (const k of ['queueModal', 'gameOver', 'toast', 'bossIntro', 'wipe', 'updateHud', 'startGame', 'showAchievementPopup']) real[k] = UIManager[k];
     const realPlay = AudioEngine.play, realSave = Progression.save, out = [];
@@ -78,8 +90,10 @@ export async function playtest({ runs = 3, weapon = 'default', perm = 0, maxMinu
     const t0 = performance.now();
     try {
         for (let r = 0; r < runs && performance.now() - t0 < budgetMs; r++) {
+            if (career) { if (r === 0) Progression.reset(); } else {
             Progression.data.unlockedWeapons = Object.keys(WEAPON_TYPES); Progression.data.selectedWeapon = weapon; Progression.data.selectedClass = 'juicer';
             Progression.data.permanentUpgrades = Object.fromEntries(PERMANENT_UPGRADES.map((u) => [u.id, perm === 'max' ? u.maxLevel : Math.min(perm, u.maxLevel)]));
+            }
             GameState.activeBlessing = GameState.activeCurse = null;
             ended = false; picks.length = 0;
             initGame({ seed, even });
@@ -110,7 +124,7 @@ export async function playtest({ runs = 3, weapon = 'default', perm = 0, maxMinu
                 if (performance.now() - last > 60) { await new Promise((q) => { const c = new MessageChannel(); c.port1.onmessage = q; c.port2.postMessage(0); }); last = performance.now(); if (last - t0 > budgetMs) { log.push('out of time'); break; } }
             }
             if (boss) log.push(`BOSS ${boss.id} at ${Math.round((boss.hp / boss.maxHp) * 100)}%`);
-            out.push(`#${r + 1} wave ${GameState.currentWave} L${p.level} ${Math.round(GameState.time / 1000)}s kills ${GameState.runStats.kills} dodges ${GameState.runStats.perfectDodges} recipes ${p.recipes.size} worstStep ${worst.toFixed(1)}ms | ${log.join(' · ')}`);
+            if (career) out.push(bank()); else out.push(`#${r + 1} wave ${GameState.currentWave} L${p.level} ${Math.round(GameState.time / 1000)}s kills ${GameState.runStats.kills} dodges ${GameState.runStats.perfectDodges} recipes ${p.recipes.size} worstStep ${worst.toFixed(1)}ms | ${log.join(' · ')}`);
         }
     } finally {
         Object.assign(UIManager, real); AudioEngine.play = realPlay; Progression.save = realSave;
