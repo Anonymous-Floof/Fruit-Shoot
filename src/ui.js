@@ -8,6 +8,7 @@ import { DailyChallengeManager } from './challenges.js';
 import { AudioEngine } from './audio.js';
 import { Music } from './music.js';
 import { Settings } from './settings.js';
+import { Cursor } from './cursor.js';
 import { icon } from './icons.js';
 import { portrait } from './sprites.js';
 import { Storage } from './storage.js';
@@ -382,6 +383,7 @@ export const UIManager = {
         const toggle = (k, label, sub) => `<label class="setting"><span>${label}<small>${sub}</small></span><input type="checkbox" class="switch" data-setting="${k}" ${Settings.get(k) ? 'checked' : ''}></label>`;
         const range = (k, label) => `<label class="setting"><span>${label}</span><input type="range" min="0" max="100" data-setting="${k}" value="${Math.round(Settings.get(k) * 100)}"></label>`;
         return range('masterVolume', 'Master volume') + range('sfxVolume', 'Sound effects') + range('musicVolume', 'Music')
+            + toggle('customCursor', 'Fruit Shoot cursor', 'Turn off to use your normal mouse pointer') + range('cursorSize', 'Cursor size') + toggle('cursorEffects', 'Cursor effects', 'Rings and hit marks around your aim, stronger when the screen is busy')
             + toggle('screenShake', 'Screen shake', 'Shake on big hits') + toggle('damageNumbers', 'Damage numbers', 'Show damage on fruit')
             + toggle('autoFire', 'Auto-fire', 'Shoot without holding the button') + toggle('playerGauges', 'Status around the blender', 'Dash, Purée and power-up timers at your feet') + toggle('screenFlashes', 'Edge flashes', 'Tint the screen’s edge on big moments') + toggle('cameraLead', 'Camera leads the cursor', 'See further where you aim')
             + (menu ? `<div class="setting danger"><span>Erase ${esc(Profiles.active.name)}’s progress<small>Upgrades, weapons, achievements and history. Other profiles aren’t affected</small></span><button class="btn ghost" data-act="wipeProfile" data-id="${Profiles.activeId}">Erase</button></div>` : '');
@@ -389,7 +391,7 @@ export const UIManager = {
     bindSettings() {
         $('panelBody').querySelectorAll('[data-setting]').forEach((el) => el.addEventListener('input', () => {
             Settings.set(el.dataset.setting, el.type === 'checkbox' ? el.checked : el.value / 100);
-            AudioEngine.applyVolume();
+            AudioEngine.applyVolume(); Cursor.apply();
             if (el.type === 'checkbox') AudioEngine.play('ui_click');
         }));
     },

@@ -25,7 +25,8 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => { if (KEYS[e.code]) release(e.code, setKey(KEYS[e.code])); });
 
 const canvasEl = document.getElementById('canvas');
-const track = (e) => { GameState.mouse.sx = e.clientX; GameState.mouse.sy = e.clientY; };
+const track = (e) => { GameState.mouse.sx = e.clientX; GameState.mouse.sy = e.clientY; GameState.mouse.away = false; };
+document.documentElement.addEventListener('pointerleave', () => { GameState.mouse.away = true; });
 window.addEventListener('pointermove', track);
 window.addEventListener('pointerdown', (e) => {
     AudioEngine.resume(); track(e);

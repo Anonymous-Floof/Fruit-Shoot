@@ -12,6 +12,9 @@ export const Settings = {
         cameraLead: true,
         playerGauges: true,
         screenFlashes: true,
+        customCursor: true,
+        cursorEffects: true,
+        cursorSize: 0.45,
         masterVolume: 0.7,
         sfxVolume: 0.8,
         musicVolume: 0.5

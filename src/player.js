@@ -1,5 +1,6 @@
 /* src/player.js — the blender */
 import { random, seeded } from './rng.js';
+import { Cursor } from './cursor.js';
 import { WEAPON_TYPES, UPGRADES, RECIPES, PICKUPS } from './config.js';
 import { GameState, WORLD, c } from './state.js';
 import { Settings } from './settings.js';
@@ -327,6 +328,7 @@ export class Player {
         const aim = Math.atan2(GameState.mouse.y - this.y, GameState.mouse.x - this.x);
         const dmg = this.shotDamage();
         this.recoil = Math.max(this.recoil, w.recoil || 3);
+        Cursor.fired(w.recoil);
         AudioEngine.play(w.sfx);
         if (w.isBeam) return this.fireBeam(w, aim, dmg);
 

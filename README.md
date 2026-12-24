@@ -76,6 +76,9 @@ Every run has a seed. The same seed gives the same arenas, waves of fruit, boss 
 ### 👥 Player profiles
 Up to 8 people can play in the same browser. Each profile has its own progress, daily challenge and settings, and can be erased or deleted without touching the others.
 
+### 🎯 Cursor
+A high-contrast crosshair with rings that react when you fire, land a hit or aim at fruit, and stand out more as the screen fills up. Change its size, turn off the effects or use your normal pointer in Settings.
+
 ### 📊 Results screen
 See what defeated you, your loadout, and which parts of your build dealt the damage.
 
@@ -126,7 +129,7 @@ Fruit Shoot/
     ├── fx.js, sprites.js, icons.js
     ├── audio.js, music.js
     ├── ui.js            # HUD and menus
-    └── progression.js, achievements.js, challenges.js, settings.js, profiles.js, storage.js, rng.js
+    └── progression.js, achievements.js, challenges.js, settings.js, profiles.js, storage.js, rng.js, cursor.js
 ```
 
 **After changing the game,** rebuild the standalone file:

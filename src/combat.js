@@ -1,4 +1,5 @@
 /* src/combat.js — spatial grid, damage rules and every projectile */
+import { Cursor } from './cursor.js';
 import { GameState, WORLD, c, inView } from './state.js';
 import { FX, SIGNAL, swapRemove, explosionFx, insideWorld } from './fx.js';
 import { AudioEngine } from './audio.js';
@@ -76,6 +77,7 @@ export function hitEnemy(e, base, { kb = 0, angle = 0, color = '#ffffff', proc =
     if (e.isBoss) p.addUlt((dmg / e.maxHp) * 90);
     FX.number(e, dmg, crit ? '#ffe14d' : color, crit);
     if (!quiet) AudioEngine.play(crit ? 'crit' : 'hit', { x: e.x });
+    if (src === 'Weapon') Cursor.landed(crit);
 
     if (proc) {
         if (p.hasBurn) e.applyBurn(3000);

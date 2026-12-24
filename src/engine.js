@@ -1,5 +1,6 @@
 /* src/engine.js — the loop: fixed 60 Hz simulation, one render per frame */
 import { newSeed } from './rng.js';
+import { Cursor } from './cursor.js';
 import { GameState, WORLD, VIEW, c, canvas, centerCamera } from './state.js';
 import { CLASSES, WEAPON_TYPES, PICKUPS } from './config.js';
 import { Player } from './player.js';
@@ -157,6 +158,7 @@ export function render() {
     for (const e of GameState.enemies) e.drawShadow();
     c.globalAlpha = 1;
     World.drawObstacles();
+    Cursor.drawUnder();
     for (const e of GameState.enemies) if (!e.isBoss) e.draw();
     if (GameState.activeBoss) GameState.activeBoss.draw();
     drawBeams();
@@ -174,6 +176,7 @@ export function render() {
     // Screen space
     c.setTransform(k, 0, 0, k, 0, 0);
     drawOverlay(p);
+    Cursor.draw();
 }
 
 function drawLaser() {

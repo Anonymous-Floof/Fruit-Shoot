@@ -16,8 +16,8 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--cream); font-family: 'Fredoka', 'Segoe UI', system-ui, sans-serif; font-size: 16px; user-select: none; }
-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; cursor: crosshair; }
-button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; cursor: var(--cur-aim, crosshair); }
+button { font: inherit; color: inherit; cursor: var(--cur-point, pointer); border: 0; background: none; }
 button:disabled { cursor: not-allowed; }
 :focus-visible { outline: 3px solid var(--essence); outline-offset: 3px; }
 h1, h2, h3, h4, p { margin: 0; }
@@ -203,8 +203,8 @@ kbd { font: 600 .72em/1 'Fredoka', sans-serif; padding: .32em .5em; border-radiu
 .centered { text-align: center; font-size: 1.1rem; line-height: 1.5; padding: 0 8%; } .centered p + p { margin-top: 10px; color: var(--muted); }
 
 .setting { justify-content: space-between; padding: 13px 18px; font-weight: 500; } .setting small { display: block; font-weight: 400; color: var(--muted); } .setting.danger { margin-top: 20px; } .setting.danger > span { color: #ff8fa3; }
-input[type=range] { width: 46%; accent-color: var(--orange); cursor: pointer; }
-.switch { appearance: none; width: 54px; height: 30px; margin: 0; border-radius: 15px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; flex: none; } .switch::after { content: ''; position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--cream); transition: transform .15s; } .switch:checked { background: var(--lime); } .switch:checked::after { transform: translateX(24px); }
+input[type=range] { width: 46%; accent-color: var(--orange); cursor: var(--cur-point, pointer); }
+.switch { appearance: none; width: 54px; height: 30px; margin: 0; border-radius: 15px; background: var(--line); position: relative; cursor: var(--cur-point, pointer); transition: background .15s; flex: none; } .switch::after { content: ''; position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--cream); transition: transform .15s; } .switch:checked { background: var(--lime); } .switch:checked::after { transform: translateX(24px); }
 
 @media (max-width: 760px), (max-height: 620px) {
     .hud-stage { width: 200px; } #scoreEl { font-size: 1.4rem; } .ult { width: 64px; height: 64px; }
@@ -241,3 +241,4 @@ input[type=range] { width: 46%; accent-color: var(--orange); cursor: pointer; }
 .seed-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 10px 0; padding: 10px 16px; border-radius: 14px; background: var(--ink); } .seed-row > .icon { font-size: 1.5rem; color: var(--violet); } .seed-row div { margin-right: auto; } .seed-row small { display: block; color: var(--muted); } .seed-row b { font-size: 1.15rem; font-weight: 600; letter-spacing: .03em; } .seed-row em { font-style: normal; font-weight: 600; color: #ff8fa3; } .seed-row em.won { color: #ffd23f; } .seed-row .btn { font-size: .95rem; padding: 9px 16px; }
 .run small .link { display: block; margin-left: auto; }
 .for-score { padding: 14px 18px; border-radius: 14px; background: var(--ink); color: var(--muted); text-align: center; } .run h4 em.tag { background: var(--violet); color: var(--ink); }
+body { cursor: var(--cur-arrow, default); } label.setting { cursor: var(--cur-point, pointer); }
