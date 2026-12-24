@@ -1,1209 +1,510 @@
+/* src/ui.js — HUD, menus and the in-run choice screens */
 import { GameState } from './state.js';
-import { WEAPON_TYPES, UPGRADES, CLASSES, BLESSINGS, CURSES, RANDOM_EVENTS, ENEMY_TYPES } from './config.js';
-import { Progression } from './progression.js';
+import { WEAPON_TYPES, UPGRADES, CLASSES, BLESSINGS, CURSES, RANDOM_EVENTS, ENEMY_TYPES, BOSS_INFO, RECIPES, STAGES, WAVES_PER_STAGE } from './config.js';
+import { Progression, PERMANENT_UPGRADES, UNLOCKABLE_WEAPONS, PRESTIGE_UPGRADES } from './progression.js';
 import { ACHIEVEMENTS } from './achievements.js';
 import { DailyChallengeManager } from './challenges.js';
 import { AudioEngine } from './audio.js';
+import { Music } from './music.js';
 import { Settings } from './settings.js';
+import { icon } from './icons.js';
+import { portrait } from './sprites.js';
+import { Profiles, AVATARS, MAX_PROFILES, MAX_NAME } from './profiles.js';
+import { FX, SIGNAL } from './fx.js';
+import { goEndless } from './director.js';
+import { initGame, runAchievementCheck } from './engine.js';
+
+const $ = (id) => document.getElementById(id);
+const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+const short = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : nf(n));
+const nf = (n) => Math.round(n).toLocaleString();
+const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`); // names are typed by players
+const face = (id, size = 128) => { const e = ENEMY_TYPES.find((k) => k.id === id) || ENEMY_TYPES[0]; return portrait(e.id, e.color, size); };
+const RARITY = { Common: '#c9d3e0', Rare: '#57b8ff', Legendary: '#ffc02e', Mythic: '#ff4d9d' };
+const FX_ICONS = [['hasBurn', 'flame', '#ff8c42', 'Citrus Burn'], ['hasChill', 'snow', '#7fdfff', 'Freeze Dried'], ['hasStaticField', 'bolt', '#ffe14d', 'Electric Zest'], ['hasVampiric', 'drop', '#ff4d6d', 'Blood Orange'], ['hasHoming', 'homing', '#ff9ff3', 'Heat Seeking'], ['hasChainExplosion', 'bomb', '#ff7a45', 'Chain Reaction'], ['hasFerment', 'bottle', '#b388ff', 'Fermentation'], ['hasThorns', 'thorn', '#c7e36a', 'Spiky Rind'], ['hasCitrusAura', 'aura', '#ffe14d', 'Citrus Aura'], ['hasPulpNova', 'nova', '#ffd97a', 'Pulp Nova'], ['hasStaticShell', 'shield', '#7fefff', 'Static Shell']];
 
 export const UIManager = {
-    // Format score with ml/L units
-    formatScore(score) {
-        if (score >= 1000) {
-            return (score / 1000).toFixed(2) + ' L';
-        }
-        return score + ' ml';
+    queue: [], open: null, cache: {}, choices: [],
+
+    formatScore: (s) => (s >= 1000 ? (s / 1000).toFixed(s >= 1e5 ? 0 : 1) + ' L' : Math.round(s) + ' ml'),
+
+    // ─── Views ──────────────────────────────────────────────────────────────
+    show(id) {
+        $('uiLayer').classList.toggle('hidden', !id);
+        for (const v of ['viewMain', 'viewPanel', 'viewUpgrade']) $(v).classList.toggle('hidden', v !== id);
+        $('uiLayer').classList.toggle('in-run', GameState.gameActive);
     },
-    // Cache DOM Elements
-    uiLayer: document.querySelector('#uiLayer'),
-    mainMenu: document.querySelector('#mainMenu'),
-    pauseModal: document.querySelector('#pauseModal'),
-    upgradeModal: document.querySelector('#upgradeModal'),
-    upgradeContainer: document.querySelector('#upgradeContainer'),
-    modalControls: document.querySelector('#modalControls'),
-    pauseContent: document.querySelector('#pauseContent'),
+    panel(title, body, { extra = '', footer = '', cls = '' } = {}) {
+        $('panelTitle').innerHTML = title; $('panelExtra').innerHTML = extra;
+        $('panelBody').innerHTML = body; $('panelBody').className = 'scroll ' + cls; $('panelBody').scrollTop = 0;
+        $('panelFooter').innerHTML = footer;
+        this.show('viewPanel');
+    },
+    backButton: (label = 'Back') => `<button class="btn ghost" data-act="menu">${icon('back')}${label}</button>`,
 
-    // Main Menu Views
-    menuButtons: document.querySelector('#menuButtons'),
-    menuAchievements: document.querySelector('#menuAchievements'),
-    menuSettings: document.querySelector('#menuSettings'),
-    menuDailyChallenge: document.querySelector('#menuDailyChallenge'),
-    menuShop: document.querySelector('#menuShop'),
-    mainMenuAchievementsList: document.querySelector('#mainMenuAchievementsList'),
+    init() {
+        const nav = [['shop', 'cart', 'Shop'], ['achievements', 'trophy', 'Achievements'], ['bestiary', 'book', 'Bestiary'], ['recipes', 'bottle', 'Recipes'], ['history', 'history', 'History'], ['settings', 'gear', 'Settings']];
+        $('mainNav').innerHTML = nav.map(([act, ic, label]) => `<button data-act="${act}">${icon(ic)}<span>${label}</span></button>`).join('');
+        const stars = ['basic', 'swarmer', 'shooter', 'strawberry', 'tank', 'pineapple', 'kiwi', 'carambola', 'fast', 'dragonfruit', 'banana', 'pomegranate'];
+        $('parade').innerHTML = stars.map((id, i) => {
+            const e = ENEMY_TYPES.find((k) => k.id === id), size = 70 + (i * 37) % 80;
+            return `<img src="${portrait(e.id, e.color, 160)}" alt="" style="width:${size}px;top:${(i * 41) % 88}%;animation-duration:${26 + (i * 7) % 22}s;animation-delay:${-i * 5.3}s">`;
+        }).join('');
+        $('ultIcon').innerHTML = icon('swirl');
 
-    // HUD Elements
-    hpText: document.querySelector('#hpText'),
-    hpBar: document.querySelector('#hpBar'),
-    xpBar: document.querySelector('#xpBar'),
-    lvlEl: document.querySelector('#lvlEl'),
-    dmgEl: document.querySelector('#dmgEl'),
-    rpmEl: document.querySelector('#rpmEl'),
-    evaEl: document.querySelector('#evaEl'),
-    projEl: document.querySelector('#projEl'),
-    targetCount: document.querySelector('#targetCount'),
-    bossHud: document.querySelector('#bossHud'),
-    bossBarFill: document.querySelector('#bossBarFill'),
-    scoreEl: document.querySelector('#scoreEl'),
-    finalScore: document.querySelector('#finalScore'),
-    mainTitle: document.querySelector('#mainTitle'),
-    startBtn: document.querySelector('#startBtn'),
-
-    // PHASE 2: Dash Cooldown Indicator
-    dashIndicator: document.getElementById('dashIndicator'),
-    dashCooldownFill: document.getElementById('dashCooldownFill'),
-
-    // Boss HUD Name
-    bossNameEl: document.getElementById('bossName'),
-
-    // Wave Progress
-    waveProgressFill: document.getElementById('waveProgressFill'),
-    waveNumEl: document.getElementById('waveNum'),
-
-    currentUpgradeContext: null, // 'level' or 'boss'
-
-    startGame() {
-        this.uiLayer.classList.add('hidden');
-        this.mainMenu.classList.add('hidden');
-        this.finalScore.classList.add('hidden');
+        // One listener for every button in the menus
+        document.addEventListener('click', (ev) => {
+            const b = ev.target.closest('[data-act]');
+            if (!b || b.disabled) return;
+            if (this.actions[b.dataset.act]) this.actions[b.dataset.act].call(this, b.dataset);
+        });
+        document.addEventListener('pointerover', (ev) => {
+            const b = ev.target.closest('button, .card, .pick');
+            if (b && b !== this.hovered && !b.disabled) AudioEngine.play('ui_hover');
+            this.hovered = b;
+        });
+        $('startBtn').dataset.act = 'classes'; $('dailyBtn').dataset.act = 'daily';
+        this.showMainMenu();
+    },
+    actions: {
+        menu() { AudioEngine.play('ui_back'); this.showMainMenu(); },
+        classes() { AudioEngine.play('ui_click'); this.showClassSelect(); },
+        daily() { AudioEngine.play('ui_click'); this.showDaily(); },
+        shop() { AudioEngine.play('ui_click'); this.renderShop(); },
+        achievements() { AudioEngine.play('ui_click'); this.renderAchievements(); },
+        bestiary() { AudioEngine.play('ui_click'); this.renderBestiary(); },
+        recipes() { AudioEngine.play('ui_click'); this.panel('Recipes', this.recipeList(), { footer: this.backButton(), cls: 'grid-2' }); },
+        history() { AudioEngine.play('ui_click'); this.renderHistory(); },
+        settings() { AudioEngine.play('ui_click'); this.panel('Settings', this.settingsHtml(true), { footer: this.backButton() }); this.bindSettings(); },
+        pickClass({ id }) { AudioEngine.play('ui_click'); Progression.data.selectedClass = id; Progression.save(); this.showClassSelect(); },
+        pickWeapon({ id }) { AudioEngine.play('ui_click'); Progression.selectWeapon(id); this.showClassSelect(); },
+        modifiers() { AudioEngine.play('ui_click'); this.showModifiers(); },
+        pickBlessing({ id }) { AudioEngine.play('ui_click'); GameState.activeBlessing = BLESSINGS.find((b) => b.id === id); this.renderModifiers(); },
+        toggleCurse() { AudioEngine.play('ui_click'); GameState.activeCurse = GameState.activeCurse ? null : this.offeredCurse; this.renderModifiers(); },
+        play() { AudioEngine.play('upgrade'); initGame(); },
+        playDaily() { AudioEngine.play('upgrade'); initGame({ daily: true }); },
+        buy({ kind, id }) {
+            const ok = kind === 'weapon' ? Progression.unlockWeapon(id) : kind === 'prestige' ? Progression.purchasePrestigeUpgrade(id) : Progression.purchaseUpgrade(id);
+            AudioEngine.play(ok ? 'ui_buy' : 'ui_error');
+            const top = $('panelBody').scrollTop; this.renderShop(); $('panelBody').scrollTop = top;
+        },
+        prestige() {
+            if (!confirm('Prestige? This resets your permanent upgrades and Essence, and unlocks prestige upgrades. Achievements, weapons and history are kept.')) return;
+            Progression.prestige(); AudioEngine.play('recipe'); this.renderShop();
+        },
+        profiles() { AudioEngine.play('ui_click'); this.renderProfiles(); },
+        useProfile({ id }) { Profiles.switchTo(id); location.reload(); },
+        editProfile({ id }) { AudioEngine.play('ui_click'); this.renderProfileForm(id); },
+        pickAvatar({ id }) { AudioEngine.play('ui_click'); this.formAvatar = id; $('panelBody').querySelectorAll('.avatars button').forEach((b) => { b.classList.toggle('on', b.dataset.id === id); b.setAttribute('aria-pressed', b.dataset.id === id); }); },
+        saveProfile({ id }) {
+            const name = $('profileName').value;
+            if (id) { Profiles.edit(id, name, this.formAvatar); AudioEngine.play('ui_buy'); this.renderProfiles(); return; }
+            const p = Profiles.create(name, this.formAvatar);
+            if (p) { Profiles.switchTo(p.id); location.reload(); }
+        },
+        deleteProfile({ id }) {
+            const p = Profiles.list.find((k) => k.id === id);
+            if (!p || !confirm(`Delete ${p.name} and all of their progress? This can’t be undone.`)) return;
+            const mine = id === Profiles.activeId;
+            Profiles.remove(id);
+            if (mine) location.reload(); else { AudioEngine.play('ui_back'); this.renderProfiles(); }
+        },
+        wipeProfile({ id }) {
+            const p = Profiles.list.find((k) => k.id === id);
+            if (!p || !confirm(`Erase ${p.name}’s progress: upgrades, weapons, achievements and history? Other profiles aren’t affected. This can’t be undone.`)) return;
+            Profiles.wipe(id);
+            if (id === Profiles.activeId) location.reload(); else { AudioEngine.play('ui_back'); this.renderProfiles(); }
+        },
+        choose({ i }) { this.choose(Number(i)); },
+        reroll() { this.reroll(); },
+        skip() { this.skip(); },
+        resume() { AudioEngine.play('ui_click'); this.togglePause(); },
+        quit() { AudioEngine.play('ui_back'); this.open = null; this.gameOver(false, true); },
+        tab({ tab }) { AudioEngine.play('ui_click'); this.renderPause(tab); },
+        endless() { AudioEngine.play('stage'); this.closeModal(); goEndless(); },
+        cashOut() { this.open = null; this.gameOver(true); },
+        summaryTab({ tab }) { AudioEngine.play('ui_click'); this.renderSummary(tab); },
     },
 
     showMainMenu() {
-        this.uiLayer.classList.remove('hidden');
-        this.mainMenu.classList.remove('hidden');
-        this.showMainMenuButtons();
+        GameState.gameActive = false;
+        $('hud').classList.add('hidden');
+        $('whoBtn').innerHTML = `<img src="${face(Profiles.active.avatar)}" alt=""><span><small>Playing as</small><b>${esc(Profiles.active.name)}</b></span><em>Switch</em>`;
+        this.show('viewMain');
+        Music.play('menu'); Music.setIntense(false);
+    },
+    startGame() {
+        this.queue = []; this.open = null; this.cache = {}; this.lastHp = undefined;
+        $('toasts').innerHTML = ''; this.toasts = [];
+        this.show(null);
+        $('hud').classList.remove('hidden');
+        $('bossHud').classList.remove('visible');
     },
 
-    showMainMenuButtons() {
-        this.menuButtons.classList.remove('hidden');
-        this.menuAchievements.classList.add('hidden');
-        this.menuSettings.classList.add('hidden');
-        if (this.menuDailyChallenge) this.menuDailyChallenge.classList.add('hidden');
-        if (this.menuShop) this.menuShop.classList.add('hidden');
-        const runSummary = document.getElementById('runSummaryModal');
-        if (runSummary) runSummary.classList.add('hidden');
-        const runHistory = document.getElementById('menuRunHistory');
-        if (runHistory) runHistory.classList.add('hidden');
-        const compendium = document.getElementById('menuCompendium');
-        if (compendium) compendium.classList.add('hidden');
-    },
-
-    showMainMenuAchievements() {
-        this.menuButtons.classList.add('hidden');
-        this.menuAchievements.classList.remove('hidden');
-        this.menuSettings.classList.add('hidden');
-        if (this.menuDailyChallenge) this.menuDailyChallenge.classList.add('hidden');
-        if (this.menuShop) this.menuShop.classList.add('hidden');
-        this.renderMainMenuAchievements();
-    },
-
-    showMainMenuSettings() {
-        this.menuButtons.classList.add('hidden');
-        this.menuAchievements.classList.add('hidden');
-        this.menuSettings.classList.remove('hidden');
-        if (this.menuDailyChallenge) this.menuDailyChallenge.classList.add('hidden');
-        if (this.menuShop) this.menuShop.classList.add('hidden');
-    },
-
-    showDailyChallenge() {
-        this.menuButtons.classList.add('hidden');
-        this.menuAchievements.classList.add('hidden');
-        this.menuSettings.classList.add('hidden');
-        if (this.menuDailyChallenge) this.menuDailyChallenge.classList.remove('hidden');
-        if (this.menuShop) this.menuShop.classList.add('hidden');
-        this.renderDailyChallenge();
-    },
-
-    showShop() {
-        this.menuButtons.classList.add('hidden');
-        this.menuAchievements.classList.add('hidden');
-        this.menuSettings.classList.add('hidden');
-        if (this.menuDailyChallenge) this.menuDailyChallenge.classList.add('hidden');
-        if (this.menuShop) this.menuShop.classList.remove('hidden');
-        this.renderShop();
-    },
-
-    showRunHistory() {
-        this.menuButtons.classList.add('hidden');
-        this.menuAchievements.classList.add('hidden');
-        this.menuSettings.classList.add('hidden');
-        if (this.menuDailyChallenge) this.menuDailyChallenge.classList.add('hidden');
-        if (this.menuShop) this.menuShop.classList.add('hidden');
-        const panel = document.getElementById('menuRunHistory');
-        if (panel) panel.classList.remove('hidden');
-        this._renderRunHistory();
-    },
-
-    _renderRunHistory() {
-        const list = document.getElementById('runHistoryList');
-        if (!list) return;
-        const history = Progression.data.runHistory || [];
-        if (history.length === 0) {
-            list.innerHTML = '<div style="color:#666; text-align:center; padding:30px;">No runs recorded yet. Play a run to see your history!</div>';
-            return;
-        }
-        list.innerHTML = history.map((run, i) => {
-            const d = new Date(run.date);
-            const dateStr = `${d.getDate()}/${d.getMonth()+1} ${d.getHours()}:${String(d.getMinutes()).padStart(2,'0')}`;
-            const mins = Math.floor(run.playtime / 60);
-            const secs = run.playtime % 60;
-            return `
-                <div style="background: rgba(255,255,255,0.05); border: 1px solid #333; border-radius: 10px; padding: 12px 16px; margin-bottom: 10px; text-align:left;">
-                    <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
-                        <span style="color:#74b9ff; font-weight:bold;">Run #${Progression.data.totalRuns - i}</span>
-                        <span style="color:#666; font-size:0.8rem;">${dateStr}</span>
-                    </div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; font-size:0.85rem; color:#ccc;">
-                        <div>Yield: <span style="color:var(--primary)">${this.formatScore(run.score)}</span></div>
-                        <div>Level: <span style="color:#55efc4">${run.level}</span></div>
-                        <div>Wave: <span style="color:#55efc4">${run.wave}</span></div>
-                        <div>Kills: <span style="color:#ff6b6b">${run.kills}</span></div>
-                        <div>Bosses: <span style="color:#feca57">${run.bossKills}</span></div>
-                        <div>Combo: <span style="color:#a29bfe">${run.combo}x</span></div>
-                        <div>Time: <span style="color:#dfe6e9">${mins}:${String(secs).padStart(2,'0')}</span></div>
-                        <div>Essence: <span style="color:#a29bfe">+${run.essence} 💎</span></div>
-                        <div>Class: <span style="color:#fff">${run.classId || 'juicer'}</span></div>
-                    </div>
-                    ${run.curseId ? `<div style="margin-top:6px; font-size:0.75rem; color:#e74c3c;">Cursed: ${run.curseId}</div>` : ''}
-                </div>
-            `;
-        }).join('');
-    },
-
-    showCompendium() {
-        this.menuButtons.classList.add('hidden');
-        this.menuAchievements.classList.add('hidden');
-        document.getElementById('menuRunHistory')?.classList.add('hidden');
-        const panel = document.getElementById('menuCompendium');
-        if (panel) panel.classList.remove('hidden');
-
-        const grid = document.getElementById('compendiumGrid');
-        if (!grid) return;
-
-        const encounters = Progression.data.enemyEncounters || {};
-        const kills = Progression.data.enemyKills || {};
-
-        // Filter to non-boss enemies only
-        const displayEnemies = ENEMY_TYPES.filter(e => e.spawnWeight > 0);
-
-        grid.innerHTML = displayEnemies.map(e => {
-            const seen = !!encounters[e.id];
-            const killCount = kills[e.id] || 0;
-            if (!seen) {
-                return `<div class="compendium-card fogged">
-                    <div class="compendium-icon" style="background:#333; border-radius:50%; width:40px; height:40px;"></div>
-                    <div class="compendium-name" style="color:#555">???</div>
-                    <div class="compendium-kills" style="color:#444">Undiscovered</div>
-                </div>`;
-            }
-            return `<div class="compendium-card">
-                <div class="compendium-icon" style="background:${e.color}; border-radius:50%; width:40px; height:40px; margin:0 auto 6px;"></div>
-                <div class="compendium-name">${e.name}</div>
-                <div class="compendium-stat">HP: ${e.hp}</div>
-                <div class="compendium-kills">${killCount} kills</div>
-            </div>`;
-        }).join('');
-    },
-
-    showClassSelect(onConfirm) {
-        const allViews = [this.menuButtons, this.menuAchievements, this.menuSettings,
-            this.menuDailyChallenge, this.menuShop,
-            document.getElementById('menuClassSelect')];
-        allViews.forEach(v => v && v.classList.add('hidden'));
-        const classPanel = document.getElementById('menuClassSelect');
-        if (!classPanel) return;
-        classPanel.classList.remove('hidden');
-
-        const grid = document.getElementById('classSelectGrid');
-        let selected = Progression.data.selectedClass || 'juicer';
-
-        const render = () => {
-            grid.innerHTML = '';
-            CLASSES.forEach(cls => {
-                const locked = cls.requiresWeapon && !Progression.data.unlockedWeapons.includes(cls.requiresWeapon);
-                const isSelected = selected === cls.id;
-                const card = document.createElement('div');
-                card.style.cssText = `
-                    background: ${isSelected ? 'rgba(255,159,28,0.2)' : 'rgba(255,255,255,0.05)'};
-                    border: 2px solid ${isSelected ? 'var(--primary)' : (locked ? '#444' : '#555')};
-                    border-radius: 12px; padding: 14px; cursor: ${locked ? 'default' : 'pointer'};
-                    opacity: ${locked ? '0.45' : '1'}; transition: all 0.15s;
-                `;
-                card.innerHTML = `
-                    <div style="font-size: 2rem; margin-bottom: 6px;">${cls.icon}</div>
-                    <div style="color: ${isSelected ? 'var(--primary)' : '#fff'}; font-weight: bold; font-size: 0.95rem;">${cls.name}</div>
-                    <div style="color: #aaa; font-size: 0.75rem; margin-top: 6px;">${cls.desc}</div>
-                    ${locked ? `<div style="color:#e74c3c; font-size:0.7rem; margin-top:6px;">Unlock weapon first</div>` : ''}
-                `;
-                if (!locked) {
-                    card.onclick = () => { selected = cls.id; render(); };
-                }
-                grid.appendChild(card);
-            });
-        };
-        render();
-
-        const confirmBtn = document.getElementById('confirmClassBtn');
-        const backBtn = document.getElementById('backFromClassBtn');
-        // Remove old listeners by cloning
-        const newConfirm = confirmBtn.cloneNode(true);
-        confirmBtn.parentNode.replaceChild(newConfirm, confirmBtn);
-        const newBack = backBtn.cloneNode(true);
-        backBtn.parentNode.replaceChild(newBack, backBtn);
-
-        document.getElementById('confirmClassBtn').addEventListener('click', () => {
-            Progression.data.selectedClass = selected;
-            Progression.save();
-            classPanel.classList.add('hidden');
-            if (onConfirm) onConfirm();
-        });
-        document.getElementById('backFromClassBtn').addEventListener('click', () => {
-            classPanel.classList.add('hidden');
-            this.showMainMenuButtons();
-        });
-    },
-
-    showRunModifiers(onConfirm) {
-        // Show all menu panels hidden first
-        ['menuButtons','menuAchievements','menuSettings','menuDailyChallenge','menuShop','menuClassSelect','menuModifiers']
-            .forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
-
-        const panel = document.getElementById('menuModifiers');
-        if (!panel) { if (onConfirm) onConfirm(); return; }
-        panel.classList.remove('hidden');
-
-        // Pick random curse and 3 random blessings
-        const curse = CURSES[Math.floor(Math.random() * CURSES.length)];
-        const shuffledBlessings = [...BLESSINGS].sort(() => Math.random() - 0.5).slice(0, 3);
-        let selectedBlessing = null; // No blessing pre-selected — player must choose
-
-        // Render curse
-        document.getElementById('curseDisplay').innerHTML = `
-            <div style="background: rgba(231,76,60,0.15); border: 2px solid #e74c3c; border-radius: 10px; padding: 12px;">
-                <div style="font-size: 1.6rem;">${curse.icon}</div>
-                <div style="color: #e74c3c; font-weight: bold;">${curse.name}</div>
-                <div style="color: #aaa; font-size: 0.8rem; margin-top: 4px;">${curse.desc}</div>
-            </div>
-        `;
-
-        // Render blessings
-        const renderBlessings = () => {
-            const grid = document.getElementById('blessingGrid');
-            grid.innerHTML = '';
-            shuffledBlessings.forEach(b => {
-                const isSelected = selectedBlessing && selectedBlessing.id === b.id;
-                const card = document.createElement('div');
-                card.style.cssText = `
-                    background: ${isSelected ? 'rgba(85,239,196,0.2)' : 'rgba(255,255,255,0.05)'};
-                    border: 2px solid ${isSelected ? '#55efc4' : '#555'};
-                    border-radius: 10px; padding: 10px; cursor: pointer;
-                `;
-                card.innerHTML = `
-                    <span style="font-size: 1.3rem;">${b.icon}</span>
-                    <span style="color: ${isSelected ? '#55efc4' : '#fff'}; font-weight: bold; margin-left: 6px;">${b.name}</span>
-                    <div style="color: #aaa; font-size: 0.75rem; margin-top: 4px;">${b.desc}</div>
-                `;
-                card.onclick = () => { selectedBlessing = b; renderBlessings(); };
-                grid.appendChild(card);
-            });
-        };
-        renderBlessings();
-
-        // Confirm button
-        const confirmBtn = document.getElementById('confirmModifiersBtn');
-        const backBtn = document.getElementById('backFromModifiersBtn');
-        const newConfirm = confirmBtn.cloneNode(true);
-        confirmBtn.parentNode.replaceChild(newConfirm, confirmBtn);
-        const newBack = backBtn.cloneNode(true);
-        backBtn.parentNode.replaceChild(newBack, backBtn);
-
-        document.getElementById('confirmModifiersBtn').addEventListener('click', () => {
-            GameState.activeCurse = curse;
-            GameState.activeBlessing = selectedBlessing || null;
-            panel.classList.add('hidden');
-            if (onConfirm) onConfirm();
-        });
-        document.getElementById('backFromModifiersBtn').addEventListener('click', () => {
-            panel.classList.add('hidden');
-            this.showMainMenuButtons();
-        });
-    },
-
-    triggerRandomEvent() {
-        // Pick a random event
-        const event = RANDOM_EVENTS[Math.floor(Math.random() * RANDOM_EVENTS.length)];
-        GameState.paused = true;
-        this.uiLayer.classList.remove('hidden');
-
-        // Reuse the upgrade modal structure
-        this.upgradeModal.classList.remove('hidden');
-        this.upgradeTitle.textContent = `🎲 ${event.title}`;
-        this.upgradeTitle.style.fontSize = '1.8rem';
-
-        this.upgradeContainer.innerHTML = `
-            <p style="color:#ccc; font-size:0.95rem; margin-bottom:20px; text-align:center;">${event.desc}</p>
-            <div style="display:flex; gap:16px; justify-content:center; flex-wrap:wrap;">
-                ${event.options.map((opt, i) => `
-                    <div class="upgrade-card" data-event-option="${i}" style="cursor:pointer; min-width:180px; border:2px solid #555;">
-                        <div style="font-size:1.3rem; font-weight:bold; margin-bottom:6px; color:var(--primary)">${opt.label}</div>
-                        <div style="color:#aaa; font-size:0.85rem;">${opt.sublabel}</div>
-                    </div>
-                `).join('')}
-            </div>
-        `;
-
-        this.modalControls.innerHTML = '';
-
-        // Handle clicks on options
-        this.upgradeContainer.querySelectorAll('[data-event-option]').forEach(card => {
-            card.addEventListener('click', () => {
-                const idx = parseInt(card.dataset.eventOption);
-                const chosen = event.options[idx];
-                if (chosen.apply) chosen.apply(GameState.player);
-                AudioEngine.playUpgrade();
-                this.closeUpgradeMenu();
-                this.upgradeTitle.style.fontSize = '3rem'; // Reset
-                GameState.nextEventWave = (GameState.nextEventWave || 4) + 4;
-            }, { once: true });
-        });
-    },
-
-    renderShop() {
-        const essenceEl = document.getElementById('shopEssence');
-        const contentEl = document.getElementById('shopContent');
-        if (!essenceEl || !contentEl) return;
-
-        // Update essence display
-        essenceEl.textContent = `💎 Essence: ${Progression.data.essence}`;
-
-        // Import upgrades dynamically for rendering
-        import('./progression.js').then(({ PERMANENT_UPGRADES, UNLOCKABLE_WEAPONS, PRESTIGE_UPGRADES }) => {
-            let html = '';
-
-            html += `<h3 style="color: #55efc4; text-align: center; margin-bottom: 15px; grid-column: 1 / -1;">Permanent Upgrades</h3>`;
-
-            for (const upgrade of PERMANENT_UPGRADES) {
-                const currentLevel = Progression.data.permanentUpgrades[upgrade.id] || 0;
-                const maxed = currentLevel >= upgrade.maxLevel;
-                const cost = maxed ? '✓' : Progression.getUpgradeCost(upgrade.id);
-                const canAfford = !maxed && Progression.data.essence >= cost;
-
-                // Check requirements
-                let requirementMet = true;
-                let requirementText = '';
-                if (upgrade.requires) {
-                    const reqLevel = Progression.data.permanentUpgrades[upgrade.requires] || 0;
-                    requirementMet = reqLevel >= 1;
-                    if (!requirementMet) {
-                        const reqUpgrade = PERMANENT_UPGRADES.find(u => u.id === upgrade.requires);
-                        requirementText = `Requires: ${reqUpgrade?.name || upgrade.requires}`;
-                    }
-                }
-
-                const btnClass = maxed ? 'maxed' : (canAfford && requirementMet ? 'affordable' : 'locked');
-
-                html += `
-                    <div class="shop-item ${btnClass}" data-upgrade-id="${upgrade.id}">
-                        <div class="shop-item-header">
-                            <span class="shop-item-name">${upgrade.name}</span>
-                            <span class="shop-item-level">${currentLevel}/${upgrade.maxLevel}</span>
-                        </div>
-                        <div class="shop-item-desc">${upgrade.desc}</div>
-                        ${requirementText ? `<div class="shop-item-req">${requirementText}</div>` : ''}
-                        <button class="shop-buy-btn upgrade-btn ${btnClass}" ${(maxed || !canAfford || !requirementMet) ? 'disabled' : ''}>
-                            ${maxed ? 'MAXED' : `${cost} 💎`}
-                        </button>
-                    </div>
-                `;
-            }
-
-            html += `<h3 style="color: #ff9ff3; text-align: center; margin-top: 25px; margin-bottom: 15px; grid-column: 1 / -1;">Unlock Weapons</h3>`;
-
-            for (const weapon of UNLOCKABLE_WEAPONS) {
-                const unlocked = weapon.id === 'default' || Progression.data.unlockedWeapons.includes(weapon.id);
-                const canAfford = !unlocked && Progression.data.essence >= weapon.cost;
-
-                const btnClass = unlocked ? 'maxed' : (canAfford ? 'affordable' : 'locked');
-
-                const wt = WEAPON_TYPES[weapon.id];
-                const statsHtml = wt ? `<div class="shop-item-stats">DMG ${wt.baseDamage} &nbsp;|&nbsp; ${Math.round(1000 / wt.fireDelay * 60)} RPM</div>` : '';
-                html += `
-                    <div class="shop-item ${btnClass}" data-weapon-id="${weapon.id}">
-                        <div class="shop-item-header">
-                            <span class="shop-item-name">${weapon.name}</span>
-                        </div>
-                        <div class="shop-item-desc">${weapon.id === 'default' ? 'Starter Tool' : 'Unlock for level-up pool'}</div>
-                        ${statsHtml}
-                        <button class="shop-buy-btn weapon-btn ${btnClass}" ${(unlocked || !canAfford) ? 'disabled' : ''}>
-                            ${unlocked ? 'UNLOCKED' : `${weapon.cost} 💎`}
-                        </button>
-                    </div>
-                `;
-            }
-
-            // --- Prestige Section (always visible) ---
-            {
-                const canPrestige = Progression.canPrestige();
-                const prestigeCount = Progression.data.prestige || 0;
-                const maxedCount = PERMANENT_UPGRADES.filter(u => (Progression.data.permanentUpgrades[u.id] || 0) >= u.maxLevel).length;
-                const totalCount = PERMANENT_UPGRADES.length;
-                const pct = Math.round((maxedCount / totalCount) * 100);
-                const borderColor = canPrestige ? '#ffd700' : '#555';
-
-                html += `<div style="grid-column: 1 / -1; margin-top: 25px; border-top: 1px solid ${borderColor}; padding-top: 20px;">`;
-                html += `<h3 style="color: #ffd700; text-align: center; margin-bottom: 6px;">✨ SECOND PRESS${prestigeCount > 0 ? ` (Prestige ${prestigeCount})` : ''}</h3>`;
-
-                if (!canPrestige) {
-                    html += `
-                        <div style="text-align:center; margin-bottom:14px;">
-                            <p style="color:#999; font-size:0.8rem; margin-bottom:8px;">Max all permanent upgrades to unlock prestige.</p>
-                            <div style="background:rgba(0,0,0,0.4); border-radius:4px; height:8px; max-width:240px; margin:0 auto; overflow:hidden;">
-                                <div style="height:100%; width:${pct}%; background:linear-gradient(90deg,#f0932b,#f9ca24); border-radius:4px; transition:width 0.3s;"></div>
-                            </div>
-                            <p style="color:#aaa; font-size:0.75rem; margin-top:6px;">${maxedCount} / ${totalCount} upgrades maxed</p>
-                        </div>
-                    `;
-                } else {
-                    html += `
-                        <div style="text-align:center; margin-bottom:16px;">
-                            <p style="color:#ccc; font-size:0.85rem; margin-bottom:10px;">All permanent upgrades maxed! Prestige to reset them and unlock exclusive upgrades.</p>
-                            <button id="prestigeBtn" class="btn" style="background: linear-gradient(135deg, #f9ca24, #f0932b); color:#000; font-size:0.9rem; padding:8px 24px;">SECOND PRESS ✨</button>
-                        </div>
-                    `;
-                }
-
-                if (prestigeCount > 0) {
-                    html += `<h4 style="color:#f9ca24; margin-bottom:10px; font-size:0.85rem;">Prestige Upgrades</h4>`;
-                    for (const upgrade of PRESTIGE_UPGRADES) {
-                        if (upgrade.prestige > prestigeCount) continue;
-                        const currentLevel = Progression.data.prestigeUpgrades?.[upgrade.id] || 0;
-                        const maxed = currentLevel >= upgrade.maxLevel;
-                        const cost = upgrade.cost * (currentLevel + 1) * 200;
-                        const canAfford = !maxed && Progression.data.essence >= cost;
-                        const btnClass = maxed ? 'maxed' : (canAfford ? 'affordable' : 'locked');
-                        html += `
-                            <div class="shop-item ${btnClass}" data-prestige-id="${upgrade.id}">
-                                <div class="shop-item-header">
-                                    <span class="shop-item-name" style="color:#ffd700">${upgrade.name}</span>
-                                    <span class="shop-item-level">${currentLevel}/${upgrade.maxLevel}</span>
-                                </div>
-                                <div class="shop-item-desc">${upgrade.desc}</div>
-                                <button class="shop-buy-btn prestige-upgrade-btn ${btnClass}" ${(maxed || !canAfford) ? 'disabled' : ''}>
-                                    ${maxed ? 'MAXED' : `${cost} 💎`}
-                                </button>
-                            </div>
-                        `;
-                    }
-                }
-                html += `</div>`;
-            }
-
-            contentEl.innerHTML = html;
-
-            // Add click handlers for upgrades
-            contentEl.querySelectorAll('.upgrade-btn:not([disabled])').forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    const upgradeId = e.target.closest('.shop-item').dataset.upgradeId;
-                    if (Progression.purchaseUpgrade(upgradeId)) {
-                        this.renderShop(); // Refresh display
-                    }
-                });
-            });
-
-            // Add click handlers for weapons
-            contentEl.querySelectorAll('.weapon-btn:not([disabled])').forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    const weaponId = e.target.closest('.shop-item').dataset.weaponId;
-                    if (Progression.unlockWeapon(weaponId)) {
-                        this.renderShop(); // Refresh display
-                    }
-                });
-            });
-
-            // Prestige button
-            const prestigeBtn = contentEl.querySelector('#prestigeBtn');
-            if (prestigeBtn) {
-                prestigeBtn.addEventListener('click', () => {
-                    if (confirm('Prestige (Second Press)? This resets all permanent upgrades and your current Essence — but unlocks exclusive prestige upgrades. Your achievements, weapons, and history are kept.')) {
-                        Progression.prestige();
-                        this.renderShop();
-                    }
-                });
-            }
-
-            // Prestige upgrade buttons
-            contentEl.querySelectorAll('.prestige-upgrade-btn:not([disabled])').forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    const upgradeId = e.target.closest('.shop-item').dataset.prestigeId;
-                    if (Progression.purchasePrestigeUpgrade(upgradeId)) {
-                        this.renderShop();
-                    }
-                });
-            });
-        });
-    },
-
-    renderDailyChallenge() {
-        const challenge = DailyChallengeManager.getTodaysChallenge();
-        const dateEl = document.getElementById('dailyChallengeDate');
-        const contentEl = document.getElementById('dailyChallengeContent');
-        if (!dateEl || !contentEl) return;
-
-        // Format date
-        const dateStr = String(challenge.date);
-        const year = dateStr.slice(0, 4);
-        const month = dateStr.slice(4, 6);
-        const day = dateStr.slice(6, 8);
-        dateEl.textContent = `${day}/${month}/${year}`;
-
-        // Check completion status
-        const isCompleted = DailyChallengeManager.isTodayCompleted();
-        const bestScore = DailyChallengeManager.getTodaysBestScore();
-
-        // Build mutators HTML
-        let mutatorsHtml = '<div style="text-align: left; max-width: 350px; margin: 0 auto;">';
-        mutatorsHtml += '<h3 style="color: #e74c3c; margin-bottom: 15px;">Active Modifiers:</h3>';
-        challenge.mutators.forEach(mut => {
-            mutatorsHtml += `
-                <div style="background: rgba(231, 76, 60, 0.15); border-left: 3px solid #e74c3c; padding: 10px 15px; margin-bottom: 10px;">
-                    <div style="color: #f39c12; font-weight: bold;">${mut.name}</div>
-                    <div style="color: #ccc; font-size: 0.9rem;">${mut.desc}</div>
-                </div>
-            `;
-        });
-        mutatorsHtml += '</div>';
-
-        // Reward and status
-        let statusHtml = '';
-        if (isCompleted) {
-            statusHtml = `
-                <div style="margin-top: 20px; padding: 15px; background: rgba(46, 204, 113, 0.2); border-radius: 8px;">
-                    <div style="color: #2ecc71; font-size: 1.2rem;">✓ Completed Today!</div>
-                    <div style="color: #fff;">Best Score: <span style="color: #f39c12;">${bestScore.toLocaleString()}</span></div>
-                </div>
-            `;
-        } else {
-            statusHtml = `
-                <div style="margin-top: 20px; padding: 15px; background: rgba(243, 156, 18, 0.2); border-radius: 8px;">
-                    <div style="color: #f39c12; font-size: 1.1rem;">🎁 First Completion Bonus (defeat the first boss)</div>
-                    <div style="color: #fff; font-size: 1.3rem;">+${challenge.bonusEssence} Essence</div>
-                </div>
-            `;
-        }
-
-        contentEl.innerHTML = mutatorsHtml + statusHtml;
-    },
-
-    renderMainMenuAchievements() {
-        const unlockedAchievements = Progression.data.achievements;
-
-        let html = '';
-        // Sort: Unlocked first
-        const sortedAchievements = [...ACHIEVEMENTS].sort((a, b) => {
-            const unlockedA = !!unlockedAchievements[a.id];
-            const unlockedB = !!unlockedAchievements[b.id];
-            if (unlockedA && !unlockedB) return -1;
-            if (!unlockedA && unlockedB) return 1;
-            return 0;
-        });
-
-        for (const achievement of sortedAchievements) {
-            const unlocked = unlockedAchievements[achievement.id];
-            const lockClass = unlocked ? '' : 'locked';
-
-            // For main menu, we might want slightly different styling or just reuse
-            html += `
-                <div class="achievement-item ${lockClass}">
-                    <span class="achievement-icon-small">${achievement.icon}</span>
-                    <div class="achievement-details">
-                        <div class="achievement-name-small">${achievement.name}</div>
-                        <div class="achievement-desc-small">${achievement.desc}</div>
-                    </div>
-                    <div class="achievement-reward-small">${unlocked ? '✓' : `+${achievement.reward}`}</div>
-                </div>
-            `;
-        }
-        this.mainMenuAchievementsList.innerHTML = html;
-    },
-
+    // ─── HUD: only touches the page when a value changes ────────────────────
+    kick(id, cls) { const el = $(id); el.classList.remove('hit', 'gain'); void el.offsetWidth; el.classList.add(cls); },
+    set(key, value, apply) { if (this.cache[key] !== value) { this.cache[key] = value; apply(value); } },
     updateHud() {
         const p = GameState.player;
         if (!p) return;
+        const hp = Math.max(0, p.hp / p.maxHp) * 100;
+        this.set('hp', hp.toFixed(1), (v) => { $('hpBar').style.width = v + '%'; $('hpGhost').style.width = v + '%'; });
+        const d = p.hp - (this.lastHp ?? p.hp); this.lastHp = p.hp;
+        if (d <= -1) this.kick('hpBox', 'hit'); else if (d >= p.maxHp * 0.08) this.kick('hpBox', 'gain');
+        this.set('hpT', `${Math.ceil(p.hp)} / ${Math.ceil(p.maxHp)}`, (v) => { $('hpText').textContent = v; });
+        this.set('low', hp < 30, (v) => $('hpBar').classList.toggle('low', v));
+        this.set('xp', ((p.xp / p.xpToNextLevel) * 100).toFixed(1), (v) => { $('xpBar').style.width = v + '%'; });
+        this.set('lv', p.level, (v) => { $('lvlEl').textContent = v; });
+        this.set('score', this.formatScore(GameState.score), (v) => { $('scoreEl').textContent = v; });
+        const bonus = Math.min(50, Math.floor(GameState.combo / 10) * 5);
+        this.set('combo', GameState.combo >= 5 ? `${GameState.combo}× combo${bonus ? ` <small>+${bonus}% vitamins</small>` : ''}` : '', (v) => { $('comboEl').innerHTML = v; });
+        this.set('comboLeft', GameState.combo >= 5 ? (GameState.activeBoss ? 100 : Math.round(100 - (GameState.comboTimer / GameState.comboDecayTime) * 100)) : 0, (v) => { $('comboTime').style.width = v + '%'; $('comboTime').classList.toggle('low', v < 35); });
+        this.set('comboHot', GameState.combo >= 50, (v) => $('comboEl').classList.toggle('hot', v));
+        this.set('ult', Math.round(GameState.ult ? 100 - (GameState.ult.t / 2200) * 100 : p.ult), (v) => { $('ultRing').style.strokeDashoffset = 100 - v; });
+        this.set('ultOn', p.ult >= 100 && !GameState.ult, (v) => $('ultDial').classList.toggle('ready', v));
+        this.set('wpn', p.currentWeapon, (id) => { const w = WEAPON_TYPES[id]; $('weaponIcon').innerHTML = icon(w.icon); $('weaponIcon').style.color = w.color; $('weaponName').textContent = w.name; });
+        const part = p.dashes < p.maxDashes ? Math.round((1 - p.dashTimer / p.dashCooldown) * 10) : 0;
+        this.set('dash', `${p.dashes}/${p.maxDashes}/${part}`, () => { $('dashPips').innerHTML = Array.from({ length: p.maxDashes }, (_, i) => `<i style="--f:${i < p.dashes ? 100 : i === p.dashes ? part * 10 : 0}%"></i>`).join(''); });
 
-        this.hpText.innerText = `${Math.ceil(p.hp)}/${Math.ceil(p.maxHp)}`;
-        this.hpBar.style.width = `${(p.hp / p.maxHp) * 100}%`;
-        this.xpBar.style.width = `${(p.xp / p.xpToNextLevel) * 100}%`;
-        this.lvlEl.innerText = p.level;
-
-        const w = WEAPON_TYPES[p.currentWeapon];
-        this.dmgEl.innerText = Math.floor(w.baseDamage * p.getTotalDmgMult());
-        this.rpmEl.innerText = Math.round(60000 / (w.fireDelay / p.fireRateMult) * (1 + p.bonusProjectiles));
-        this.evaEl.innerText = Math.round(p.evasion * 100) + '%';
-        this.projEl.innerText = 1 + p.bonusProjectiles;
-        this.targetCount.innerText = GameState.enemies.length;
-        this.scoreEl.innerText = this.formatScore(GameState.score);
-
-        if (GameState.activeBoss) {
-            this.bossHud.classList.add('visible');
-            const bossPct = Math.max(0, (GameState.activeBoss.hp / GameState.activeBoss.maxHp) * 100);
-            this.bossBarFill.style.width = `${bossPct}%`;
-            // Update boss name dynamically using cached element
-            if (this.bossNameEl && GameState.activeBoss.bossName) {
-                this.bossNameEl.textContent = GameState.activeBoss.bossName;
-            }
+        const s = STAGES[GameState.stageIndex % STAGES.length], jh = GameState.juicingHour;
+        const inStage = GameState.phase === 'wave' ? GameState.currentWave % WAVES_PER_STAGE : WAVES_PER_STAGE;
+        const fill = GameState.phase === 'wave' ? Math.min(100, Math.round((GameState.waveKills / GameState.waveQuota) * 100)) : 0;
+        if (jh.active) {
+            this.set('stage', `The Juicing Hour`, (v) => { $('stageName').textContent = v; });
+            this.set('track', 'j' + Math.ceil(jh.timer / 1000), () => { $('stageTrack').innerHTML = `<b class="timer">${Math.max(0, Math.ceil(jh.timer / 1000))}s</b>`; });
         } else {
-            this.bossHud.classList.remove('visible');
+            this.set('stage', `${s.name} <small>${GameState.phase === 'wave' ? `Wave ${GameState.currentWave + 1}` : 'Boss'}</small>`, (v) => { $('stageName').innerHTML = v; });
+            this.set('track', inStage + ':' + fill + s.id, () => {
+                $('stageTrack').innerHTML = Array.from({ length: WAVES_PER_STAGE }, (_, i) => `<i style="--f:${i < inStage ? 100 : i === inStage ? fill : 0}%"></i>`).join('') + `<span class="${inStage === WAVES_PER_STAGE ? 'on' : ''}">${icon('crown')}</span>`;
+            });
         }
 
-        // Wave progress bar
-        if (this.waveProgressFill && this.waveNumEl) {
-            this.waveNumEl.textContent = GameState.currentWave + 1;
-            // Within-wave progress: levels completed since last wave boundary
-            const levelsIntoWave = p.level % 5 === 0 ? 0 : (p.level - 1) % 5;
-            this.waveProgressFill.style.width = `${(levelsIntoWave / 5) * 100}%`;
-            this.waveProgressFill.style.background = GameState.juicingHour?.active
-                ? 'linear-gradient(90deg, #e74c3c, #ffd700)'
-                : 'linear-gradient(90deg, #1a9c6e, #55efc4)';
-        }
+        const b = GameState.activeBoss;
+        this.set('boss', b ? b.bossName : '', (v) => { $('bossHud').classList.toggle('visible', !!v); if (v) $('bossName').textContent = v; });
+        if (b) this.set('bossHp', (Math.max(0, b.hp / b.maxHp) * 100).toFixed(1), (v) => { $('bossBarFill').style.width = v + '%'; $('bossBarGhost').style.width = v + '%'; });
 
-        // Active effects row
-        const effectsRow = document.getElementById('activeEffectsRow');
-        if (effectsRow) {
-            const dots = [];
-            if (p.hasBurn)          dots.push({ color: '#e67e22', label: 'Burn' });
-            if (p.hasVampire)       dots.push({ color: '#c0392b', label: 'Vampiric' });
-            if (p.hasFerment)       dots.push({ color: '#8e44ad', label: 'Ferment' });
-            if (p.hasCitrusAura)    dots.push({ color: '#f1c40f', label: 'Citrus Aura' });
-            if (p.hasPulpNova)      dots.push({ color: '#fd79a8', label: 'Pulp Nova' });
-            if (p.hasStaticShell)   dots.push({ color: '#74b9ff', label: 'Static Shell' });
-            if (p.hasFermentCloud)  dots.push({ color: '#a29bfe', label: 'Ferm. Cloud' });
-            if (GameState.activeBlessing) dots.push({ color: '#55efc4', label: GameState.activeBlessing.name });
-            if (GameState.activeCurse)    dots.push({ color: '#e17055', label: GameState.activeCurse.name });
-            effectsRow.innerHTML = dots.map(d =>
-                `<div class="effect-dot" style="background:${d.color}" title="${d.label}"></div>`
-            ).join('');
-        }
-
-        // PHASE 2: Update dash cooldown indicator
-        if (this.dashIndicator && p.dashTimer !== undefined) {
-            const cooldownPercent = Math.max(0, (p.dashTimer / p.dashCooldown) * 100);
-            if (this.dashCooldownFill) {
-                if (cooldownPercent > 0) {
-                    this.dashCooldownFill.style.strokeDashoffset = `${100 - cooldownPercent}`;
-                    this.dashIndicator.classList.remove('ready');
-                } else {
-                    this.dashCooldownFill.style.strokeDashoffset = '0';
-                    this.dashIndicator.classList.add('ready');
-                }
-            }
-        }
+        const fx = FX_ICONS.filter(([k]) => p[k]).map(([, ic, col, label]) => `<span title="${label}" style="color:${col}">${icon(ic)}</span>`).join('')
+            + RECIPES.filter((r) => p.recipes.has(r.id)).map((r) => `<span class="recipe" title="${r.name}: ${r.desc}">${icon(r.icon)}</span>`).join('');
+        this.set('fx', fx, (v) => { $('activeEffects').innerHTML = v; });
     },
 
-    triggerLevelUp() {
-        GameState.paused = true;
-        this.currentUpgradeContext = 'level';
-        this.uiLayer.classList.remove('hidden');
-        this.upgradeModal.classList.remove('hidden');
-        document.getElementById('upgradeTitle').innerText = "MODIFY BLENDER";
-        document.getElementById('upgradeTitle').style.color = '#55efc4';
-        this.generateUpgradeCards();
+    bossIntro(b) {
+        GameState.introHold = 1700;
+        const el = $('bossIntro');
+        el.querySelector('h2').textContent = b.bossName; el.querySelector('p').textContent = b.title; el.querySelector('small').textContent = 'Boss';
+        el.style.setProperty('--c', b.color);
+        el.classList.remove('hidden', 'go'); void el.offsetWidth; el.classList.add('go');
+        clearTimeout(this.introTimer); this.introTimer = setTimeout(() => el.classList.add('hidden'), 1900);
+    },
+    wipe() { const w = $('wipe'); w.classList.remove('go'); void w.offsetWidth; w.classList.add('go'); },
+    toast(t) { this.toasts.push(t); this.nextToast(); },
+    toasts: [],
+    nextToast() { // two at a time, so they never wall off the arena
+        if (!this.toasts.length || $('toasts').children.length >= 2) return;
+        const { icon: ic, title, name, sub = '', kind = '' } = this.toasts.shift();
+        const el = document.createElement('div');
+        el.className = 'toast ' + kind;
+        el.innerHTML = `${icon(ic)}<div><small>${title}</small><b>${name}</b><span>${sub}</span></div>`;
+        $('toasts').append(el);
+        setTimeout(() => el.classList.add('out'), 3000);
+        setTimeout(() => { el.remove(); this.nextToast(); }, 3400);
+    },
+    showAchievementPopup(a) {
+        AudioEngine.play('achievement');
+        this.toast({ icon: a.icon, title: 'Achievement', name: a.name, sub: `+${a.reward} Essence`, kind: 'award' });
     },
 
-    triggerBossLoot() {
-        GameState.paused = true;
-        this.currentUpgradeContext = 'boss';
-        this.uiLayer.classList.remove('hidden');
-        this.upgradeModal.classList.remove('hidden');
-        document.getElementById('upgradeTitle').innerText = "SECRET SAUCE";
-        document.getElementById('upgradeTitle').style.color = '#ff0055';
-        this.generateUpgradeCards();
+    // ─── In-run screens go through one queue, so none is ever lost ──────────
+    queueModal(m) { this.queue.push(m); if (!this.open) this.nextModal(); },
+    nextModal() {
+        if (!GameState.gameActive || !this.queue.length) return;
+        const m = this.open = this.queue.shift();
+        GameState.paused = true; GameState.mouse.down = false;
+        this.openedAt = performance.now();
+        if (m.type === 'victory') return this.showVictory();
+        if (m.type === 'event') this.showEvent(); else { this.rollCards(); this.renderCards(true); }
+        this.show('viewUpgrade');
     },
-
-    generateUpgradeCards() {
-        this.upgradeContainer.innerHTML = '';
-        const options = [];
-        const p = GameState.player;
-
-        if (this.currentUpgradeContext === 'boss') {
-            const legendaries = UPGRADES.filter(u => u.rarity === 'Legendary' || u.rarity === 'Mythic');
-            const pool = [...legendaries];
-            for (let i = 0; i < 2; i++) {
-                if (pool.length === 0) break;
-                let idx = Math.floor(Math.random() * pool.length);
-                options.push(pool[idx]);
-                pool.splice(idx, 1);
-            }
-        } else {
-            // Apply limitedUpgrades mutator from daily challenges
-            let maxChoices = p.upgradeChoices;
-            if (GameState.mutatorEffects && GameState.mutatorEffects.limitedUpgrades) {
-                maxChoices = Math.min(maxChoices, 2);
-            }
-            for (let i = 0; i < maxChoices; i++) {
-                let card = null;
-                let attempts = 0;
-                while (attempts < 50) {
-                    const candidate = this.getRandomUpgrade();
-                    const isVisible = candidate.isVisible ? candidate.isVisible(p) : true;
-                    const isUnique = !options.includes(candidate);
-                    if (isVisible && isUnique) { card = candidate; break; }
-                    attempts++;
-                }
-                if (card) options.push(card);
-            }
-        }
-
-        options.forEach(opt => {
-            const el = document.createElement('div');
-            el.className = 'card';
-            if (opt.rarity === 'Mythic') el.classList.add('mythic');
-            el.innerHTML = `
-                <span class="rarity" style="color:${this.getRarityColor(opt.rarity)}">${opt.rarity}</span>
-                <h3>${opt.name}</h3>
-                <p>${opt.desc}</p>
-            `;
-            el.onclick = () => { AudioEngine.playUpgrade();
-                opt.apply(p);
-                p.addUpgradeToHistory(opt);
-                this.closeUpgradeMenu();
-            };
-            this.upgradeContainer.appendChild(el);
-        });
-
-        this.renderControls();
-    },
-
-    renderControls() {
-        this.modalControls.innerHTML = '';
-        const p = GameState.player;
-
-        // Reroll
-        const rerollBtn = document.createElement('button');
-        rerollBtn.className = 'secondary-btn reroll-btn';
-        rerollBtn.innerHTML = `Re-Roll (${p.rerolls})`;
-        if (p.rerolls <= 0) rerollBtn.disabled = true;
-        rerollBtn.onclick = () => {
-            if (p.rerolls > 0) {
-                p.rerolls--;
-                this.generateUpgradeCards();
-            }
-        };
-        this.modalControls.appendChild(rerollBtn);
-
-        // Skip
-        const skipBtn = document.createElement('button');
-        skipBtn.className = 'secondary-btn';
-        const rewardText = this.currentUpgradeContext === 'boss' ? '+2 Re-rolls' : '+1 Re-roll';
-        skipBtn.innerHTML = `Skip Reward <br><span style="font-size:0.7em; margin-left:5px;">(${rewardText})</span>`;
-        skipBtn.onclick = () => {
-            if (this.currentUpgradeContext === 'boss') p.rerolls += 2;
-            else p.rerolls += 1;
-            this.closeUpgradeMenu();
-        };
-        this.modalControls.appendChild(skipBtn);
-    },
-
-    getRandomUpgrade() {
-        const rand = Math.random();
-        let targetRarity = 'Common';
-        const mythicThreshold = GameState.mutatorEffects?.doubleMythic ? 0.02 : 0.01;
-        if (rand < mythicThreshold) targetRarity = 'Mythic';
-        else if (rand < 0.06) targetRarity = 'Legendary';
-        else if (rand < 0.26) targetRarity = 'Rare';
-
-        const pool = UPGRADES.filter(u => u.rarity === targetRarity);
-        if (pool.length === 0) return UPGRADES.filter(u => u.rarity === 'Common')[0];
-        return pool[Math.floor(Math.random() * pool.length)];
-    },
-
-    getRarityColor(rarity) {
-        if (rarity === 'Common') return '#dfe6e9';
-        if (rarity === 'Rare') return '#74b9ff';
-        if (rarity === 'Legendary') return '#fdcb6e';
-        if (rarity === 'Mythic') return '#d63031';
-        return '#fff';
-    },
-
-    closeUpgradeMenu() {
-        this.upgradeModal.classList.add('hidden');
-        this.uiLayer.classList.add('hidden');
+    closeModal() {
+        this.open = null; this.choices = [];
+        this.show(null);
         this.updateHud();
+        if (this.queue.length) { this.nextModal(); return; }
         GameState.paused = false;
-
-        // --- ADDED: 5 Seconds Invincibility after shop ---
-        if (GameState.player) {
-            GameState.player.invincible = true;
-            GameState.player.invincibilityTimer = 5000;
-        }
-        // ------------------------------------------------
-    },
-
-    // PHASE 2: Show achievement unlock popup
-    showAchievementPopup(achievement) {
-        const popup = document.createElement('div');
-        popup.className = 'achievement-popup';
-        popup.innerHTML = `
-            <div class="achievement-icon">${achievement.icon}</div>
-            <div class="achievement-content">
-                <div class="achievement-title">Achievement Unlocked!</div>
-                <div class="achievement-name">${achievement.name}</div>
-                <div class="achievement-reward">+${achievement.reward} Essence</div>
-            </div>
-        `;
-        document.body.appendChild(popup);
-
-        // Animate in
-        setTimeout(() => popup.classList.add('show'), 10);
-
-        // Remove after 4 seconds
-        setTimeout(() => {
-            popup.classList.remove('show');
-            setTimeout(() => popup.remove(), 300);
-        }, 4000);
-    },
-
-    gameOver(isVictory = false) {
-        GameState.gameActive = false;
-        AudioEngine.cancelAll();
-
-        // Calculate run stats
-        const runTime = Date.now() - GameState.runStats.startTime;
-        const minutes = Math.floor(runTime / 60000);
-        const seconds = Math.floor((runTime % 60000) / 1000);
-        const playtimeSec = Math.floor(runTime / 1000);
         const p = GameState.player;
-
-        // Handle daily challenge completion
-        let dailyBonus = 0;
-        let dailyBonusHtml = '';
-        if (GameState.isDailyChallenge && GameState.runStats.bossKills >= 1) {
-            const challenge = DailyChallengeManager.getTodaysChallenge();
-            const wasFirstCompletion = DailyChallengeManager.completeChallenge(GameState.score);
-            if (wasFirstCompletion && challenge) {
-                dailyBonus = challenge.bonusEssence;
-                Progression.data.essence += challenge.bonusEssence;
-                Progression.data.totalEssence += challenge.bonusEssence;
-                Progression.save();
-                dailyBonusHtml = `<div style="color:#f39c12; margin-top:8px;">⚔️ Daily: +${challenge.bonusEssence} Bonus Essence!</div>`;
-            }
-        }
-
-        // End run in progression (saves history, awards essence, returns prevBest)
-        const { essence, prevBest } = Progression.endRun(
-            GameState.score, p.level, GameState.runStats.kills, GameState.runStats.bossKills,
-            GameState.maxCombo, playtimeSec,
-            {
-                wave: GameState.currentWave,
-                classId: Progression.data.selectedClass || 'juicer',
-                curseId: GameState.activeCurse?.id || null,
-                blessingId: GameState.activeBlessing?.id || null,
-                damageDealt: GameState.runStats.damageDealt,
-                damageTaken: GameState.runStats.damageTaken,
-                eliteKills: GameState.runStats.eliteKills || 0,
-            }
-        );
-
-        // Show run summary modal
-        this._showRunSummary({
-            isVictory, minutes, seconds, essence, dailyBonusHtml, prevBest,
-            achievementEssence: GameState.runStats.achievementEssence,
-            score: GameState.score,
-            level: p.level,
-            wave: GameState.currentWave,
-            kills: GameState.runStats.kills,
-            bossKills: GameState.runStats.bossKills,
-            maxCombo: GameState.maxCombo,
-            damageDealt: GameState.runStats.damageDealt,
-            damageTaken: GameState.runStats.damageTaken,
-            upgradeHistory: p.upgradeHistory,
-            classId: Progression.data.selectedClass || 'juicer',
-            curse: GameState.activeCurse,
-            blessing: GameState.activeBlessing,
-        });
+        p.invincibilityTimer = Math.max(p.invincibilityTimer, 900); // a moment to find your feet
     },
 
-    _showRunSummary(data) {
-        const modal = document.getElementById('runSummaryModal');
-        if (!modal) {
-            // Fallback: just show main menu if modal doesn't exist
-            this.uiLayer.classList.remove('hidden');
-            this.mainMenu.classList.remove('hidden');
-            this.mainTitle.innerText = 'BLENDER BROKEN';
-            this.startBtn.innerText = 'RE-BLEND';
-            return;
-        }
-
-        this.uiLayer.classList.remove('hidden');
-        modal.classList.remove('hidden');
-
-        // Build class/curse/blessing display
-        const cls = CLASSES.find(c => c.id === data.classId);
-        const classLabel = cls ? `${cls.icon} ${cls.name}` : data.classId;
-        const curseLabel = data.curse ? `${data.curse.icon} ${data.curse.name}` : 'None';
-        const blessingLabel = data.blessing ? `${data.blessing.icon} ${data.blessing.name}` : 'None';
-
-        // Records badges
-        const { prevBest } = data;
-        const newScoreRecord = data.score > prevBest.score;
-        const newLevelRecord = data.level > prevBest.level;
-        const newComboRecord = data.maxCombo > prevBest.combo;
-        const newWaveRecord = data.wave > prevBest.wave;
-
-        const badge = (show) => show ? '<span class="new-record-badge">NEW BEST</span>' : '';
-
-        // Build upgrade history HTML
-        const upgradeEntries = Object.entries(data.upgradeHistory);
-        const upgradesHtml = upgradeEntries.length === 0
-            ? '<div style="color:#666; text-align:center; padding:20px;">No upgrades this run</div>'
-            : upgradeEntries.map(([name, info]) =>
-                `<div class="run-upgrade-item">
-                    <span style="color:${this.getRarityColor(info.rarity)}">${name}</span>
-                    <span style="color:#aaa">x${info.count}</span>
-                </div>`
-            ).join('');
-
-        // Summary tab content
-        const summaryHtml = `
-            <div class="run-stat-grid">
-                <div class="run-stat"><span class="run-stat-label">Yield</span><span class="run-stat-value" style="color:var(--primary)">${this.formatScore(data.score)} ${badge(newScoreRecord)}</span></div>
-                <div class="run-stat"><span class="run-stat-label">Time</span><span class="run-stat-value">${data.minutes}:${String(data.seconds).padStart(2,'0')}</span></div>
-                <div class="run-stat"><span class="run-stat-label">Level</span><span class="run-stat-value" style="color:#55efc4">${data.level} ${badge(newLevelRecord)}</span></div>
-                <div class="run-stat"><span class="run-stat-label">Waves</span><span class="run-stat-value" style="color:#55efc4">${data.wave} ${badge(newWaveRecord)}</span></div>
-                <div class="run-stat"><span class="run-stat-label">Kills</span><span class="run-stat-value" style="color:#ff6b6b">${data.kills}</span></div>
-                <div class="run-stat"><span class="run-stat-label">Bosses</span><span class="run-stat-value" style="color:#feca57">${data.bossKills}</span></div>
-                <div class="run-stat"><span class="run-stat-label">Max Combo</span><span class="run-stat-value" style="color:#a29bfe">${data.maxCombo}x ${badge(newComboRecord)}</span></div>
-                <div class="run-stat"><span class="run-stat-label">Dmg Dealt</span><span class="run-stat-value" style="color:#74b9ff">${data.damageDealt.toLocaleString()}</span></div>
-                <div class="run-stat"><span class="run-stat-label">Dmg Taken</span><span class="run-stat-value" style="color:#ff7675">${data.damageTaken.toLocaleString()}</span></div>
-            </div>
-            <div class="run-modifiers-row">
-                <div class="run-modifier-tag">Class: ${classLabel}</div>
-                <div class="run-modifier-tag" style="border-color:#e74c3c; color:#e74c3c;">Curse: ${curseLabel}</div>
-                <div class="run-modifier-tag" style="border-color:#55efc4; color:#55efc4;">Blessing: ${blessingLabel}</div>
-            </div>
-            <div class="run-essence-earned">
-                <span>Essence Earned:</span>
-                <span style="color:#a29bfe; font-size:1.8rem;"> +${data.achievementEssence} 💎</span>
-                ${data.dailyBonusHtml}
-            </div>
-        `;
-
-        // Populate tabs
-        document.getElementById('runSummaryTabSummary').innerHTML = summaryHtml;
-        document.getElementById('runSummaryTabBuild').innerHTML = `<div class="run-upgrade-list">${upgradesHtml}</div>`;
-        document.getElementById('runSummaryTabRecords').innerHTML = `
-            <div style="padding: 10px 0;">
-                ${[
-                    ['Highest Score', this.formatScore(Progression.data.highestScore), '#ff9f43'],
-                    ['Highest Level', Progression.data.highestLevel, '#55efc4'],
-                    ['Highest Wave', Progression.data.highestWave || 0, '#55efc4'],
-                    ['Best Combo', `${Progression.data.bestCombo}x`, '#a29bfe'],
-                    ['Total Runs', Progression.data.totalRuns, '#dfe6e9'],
-                    ['Total Kills', Progression.data.totalKills.toLocaleString(), '#ff6b6b'],
-                ].map(([label, val, color]) => `
-                    <div class="run-stat" style="margin-bottom: 14px;">
-                        <span class="run-stat-label">${label}</span>
-                        <span class="run-stat-value" style="color:${color || '#fff'}">${val}</span>
-                    </div>
-                `).join('')}
-            </div>
-        `;
-
-        // Set title
-        document.getElementById('runSummaryTitle').textContent = data.isVictory ? 'JUICE OVERFLOW!' : 'BLENDER BROKEN';
-        document.getElementById('runSummaryTitle').style.color = data.isVictory ? '#55efc4' : 'var(--primary)';
-
-        // Tab switching
-        const switchTab = (tabId) => {
-            ['Summary','Build','Records'].forEach(t => {
-                document.getElementById(`runSummaryTabBtn${t}`).classList.toggle('active', t === tabId);
-                document.getElementById(`runSummaryTab${t}`).classList.toggle('hidden', t !== tabId);
-            });
-        };
-        ['Summary','Build','Records'].forEach(t => {
-            const btn = document.getElementById(`runSummaryTabBtn${t}`);
-            if (btn) btn.onclick = () => switchTab(t);
-        });
-        switchTab('Summary');
-
-        // Close button
-        const closeBtn = document.getElementById('runSummaryCloseBtn');
-        if (closeBtn) {
-            closeBtn.onclick = () => {
-                modal.classList.add('hidden');
-                this.mainMenu.classList.remove('hidden');
-                this.mainTitle.innerText = 'FRUIT SHOOT!';
-                this.startBtn.innerText = 'START BLENDING';
-                this.showMainMenuButtons();
-            };
+    rollCards() {
+        const p = GameState.player, type = this.open.type;
+        let n = type === 'boss' ? 3 : p.upgradeChoices;
+        if (GameState.mutatorEffects.limitedUpgrades) n = Math.min(n, 2);
+        const visible = UPGRADES.filter((u) => !u.isVisible || u.isVisible(p));
+        const luck = GameState.mutatorEffects.doubleMythic ? 2 : 1, late = Math.min(0.06, GameState.currentWave * 0.004);
+        const odds = type === 'boss' ? { Mythic: 0.14 * luck, Legendary: 1 } : type === 'rare' ? { Mythic: 0.03 * luck, Legendary: 0.2, Rare: 1 } : { Mythic: 0.012 * luck, Legendary: (0.06 + late) * luck, Rare: 0.3 + late };
+        this.choices = [];
+        for (let i = 0; i < n; i++) {
+            let roll = Math.random(), rarity = 'Common';
+            for (const r of ['Mythic', 'Legendary', 'Rare']) { if (roll < (odds[r] || 0)) { rarity = r; break; } roll -= odds[r] || 0; }
+            // Fall back to a neighbouring rarity rather than showing an empty slot
+            const order = [rarity, 'Rare', 'Common', 'Legendary', 'Mythic'];
+            for (const r of order) {
+                const weaponShown = this.choices.some((k) => k.weapon);
+                const pool = visible.filter((u) => u.rarity === r && !this.choices.includes(u) && !(u.weapon && (weaponShown || Math.random() < 0.6)));
+                if (pool.length) { this.choices.push(pool[Math.floor(Math.random() * pool.length)]); break; }
+            }
         }
     },
+    renderCards(fresh) {
+        const type = this.open.type, p = GameState.player;
+        $('upgradeTitle').textContent = type === 'boss' ? 'Secret sauce' : type === 'rare' ? 'Concentrate' : 'Level ' + (p.level - this.queue.filter((q) => q.type === 'level').length);
+        $('upgradeSub').textContent = type === 'boss' ? 'The boss dropped something special' : 'Pick a part for your blender';
+        $('upgradeCards').innerHTML = this.choices.map((u, i) => {
+            const owned = p.upgradeHistory[u.name]?.count || 0;
+            const recipe = RECIPES.find((r) => r.needs.includes(u.id) && !p.recipes.has(r.id));
+            const other = recipe && UPGRADES.find((k) => k.id === recipe.needs.find((n) => n !== u.id));
+            const completes = recipe && other && p.owns(other.id) && !p.owns(u.id);
+            return `<button class="card ${u.rarity.toLowerCase()}" data-act="choose" data-i="${i}" style="--c:${RARITY[u.rarity]};--i:${fresh ? i : 0}">
+                <kbd>${i + 1}</kbd><span class="card-icon">${icon(u.icon)}</span>
+                <small>${u.rarity}${owned ? ` · have ${owned}` : ''}</small><h3>${u.name}</h3><p>${u.desc}</p>
+                ${recipe ? `<div class="hint ${completes ? 'yes' : ''}">${icon('bottle')}${completes ? `Completes ${recipe.name}!` : `${recipe.name}: needs ${other.name}`}</div>` : ''}</button>`;
+        }).join('');
+        const skip = type === 'boss' ? 2 : 1;
+        $('upgradeControls').innerHTML = `<button class="btn ghost" data-act="reroll" ${p.rerolls > 0 ? '' : 'disabled'}>${icon('dice')}Re-roll (${p.rerolls}) <kbd>R</kbd></button><button class="btn ghost" data-act="skip">Skip for +${skip} re-roll${skip > 1 ? 's' : ''}</button>`;
+    },
+    showEvent() {
+        const e = this.event = RANDOM_EVENTS[Math.floor(Math.random() * RANDOM_EVENTS.length)];
+        $('upgradeTitle').textContent = e.title; $('upgradeSub').textContent = e.desc;
+        $('upgradeCards').innerHTML = e.options.map((o, i) => `<button class="card event" data-act="choose" data-i="${i}" style="--c:#c77dff;--i:${i}"><kbd>${i + 1}</kbd><span class="card-icon">${icon(o.icon)}</span><h3>${o.label}</h3><p>${o.sublabel}</p></button>`).join('');
+        $('upgradeControls').innerHTML = '';
+    },
+    choose(i) {
+        // Ignore a click that was meant as a shot when the screen popped up
+        if (!this.open || performance.now() - this.openedAt < 280) return;
+        const p = GameState.player;
+        if (this.open.type === 'event') { const o = this.event.options[i]; if (!o) return; o.apply(p); p.checkRecipes(); } else { const u = this.choices[i]; if (!u) return; p.gainUpgrade(u); }
+        const got = this.open.type === 'event' ? null : this.choices[i];
+        AudioEngine.play('upgrade');
+        FX.pulse(p, got ? RARITY[got.rarity] : SIGNAL.reward, { to: 150, ms: 600, width: 11 });
+        if (got) FX.text(p.x, p.y - 66, got.name, RARITY[got.rarity], 30, 1500);
+        this.closeModal();
+    },
+    reroll() {
+        const p = GameState.player;
+        if (!this.open || !['level', 'boss', 'rare'].includes(this.open.type)) return;
+        if (p.rerolls <= 0) return AudioEngine.play('ui_error');
+        p.rerolls--; AudioEngine.play('ui_click'); this.rollCards(); this.renderCards(true);
+    },
+    skip() { GameState.player.rerolls += this.open.type === 'boss' ? 2 : 1; AudioEngine.play('ui_back'); this.closeModal(); },
+    /** Keyboard in the choice screens; true if the key was used. */
+    modalKey(key) {
+        if (!this.open || this.open.type === 'victory') return false;
+        if (/^[1-9]$/.test(key)) { this.choose(Number(key) - 1); return true; }
+        if (key === 'r') { this.reroll(); return true; }
+        return false;
+    },
+    showVictory() {
+        runAchievementCheck();
+        this.panel('Juice overflow!', `<div class="centered"><img src="${portrait('boss', '#e0246e', 200)}" alt=""><p>You outlasted the Juicing Hour. The blender is full.</p><p>Bottle it now, or keep going: arenas repeat, fruit get tougher and nothing ends until you do.</p></div>`,
+            { footer: `<button class="btn" data-act="cashOut">Finish run</button><button class="btn alt" data-act="endless">Keep blending (endless)</button>` });
+    },
 
+    // ─── Pause ──────────────────────────────────────────────────────────────
     togglePause() {
-        if (!GameState.gameActive) return;
-        if (!this.upgradeModal.classList.contains('hidden')) return;
+        if (!GameState.gameActive || this.open) return;
         GameState.paused = !GameState.paused;
-        if (GameState.paused) {
-            this.renderPauseStats();
-            this.uiLayer.classList.remove('hidden');
-            this.pauseModal.classList.remove('hidden');
-        } else {
-            this.uiLayer.classList.add('hidden');
-            this.pauseModal.classList.add('hidden');
-        }
+        if (GameState.paused) this.renderPause('stats'); else this.show(null);
+    },
+    renderPause(tab) {
+        const p = GameState.player, w = WEAPON_TYPES[p.currentWeapon], dmg = p.shotDamage(), shots = p.shotsPerAttack();
+        const row = (k, v) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`;
+        let body, cls = '';
+        if (tab === 'stats') {
+            cls = 'grid-2';
+            const pct = (v) => Math.round(v * 100) + '%';
+            body = `<div><h4>${w.name}</h4>${row('Damage per shot', dmg.toFixed(dmg < 20 ? 1 : 0))}${row('Shots', w.isBeam ? 'Beam' : shots)}${row('Estimated DPS', nf(dmg * shots * (1000 / w.fireDelay) * p.fireRate()))}${row('Fire rate', pct(p.fireRateMult))}${row('Pierce', w.returns ? 'All' : (w.pierce || 0) + p.bonusPierce)}${row('Bounces', p.bounces)}${row('Critical chance', pct(p.critChance))}
+                <h4>Blender</h4>${row('Move speed', pct(p.speedMult))}${row('Damage taken', pct(Math.max(0.5, p.armorMult)))}${row('Evasion', pct(p.evasion))}${row('Regeneration', p.regen.toFixed(1) + ' HP/s')}${row('Re-rolls', p.rerolls)}</div>
+                <div><h4>Installed parts</h4>${this.partsHtml(p.upgradeHistory)}${GameState.activeCurse ? `<h4>Modifiers</h4>${row('Curse', GameState.activeCurse.name)}` : ''}${GameState.activeBlessing ? row('Blessing', GameState.activeBlessing.name) : ''}</div>`;
+        } else if (tab === 'recipes') { body = this.recipeList(p); cls = 'grid-2'; } else body = this.settingsHtml(false);
+        const tabs = [['stats', 'Stats'], ['recipes', 'Recipes'], ['settings', 'Settings']].map(([id, l]) => `<button class="tab ${id === tab ? 'on' : ''}" data-act="tab" data-tab="${id}">${l}</button>`).join('');
+        this.panel('Paused', body, { extra: `<div class="tabs">${tabs}</div>`, cls, footer: `<button class="btn" data-act="resume">Resume</button><button class="btn ghost" data-act="quit">End run</button>` });
+        if (tab === 'settings') this.bindSettings();
+    },
+    partsHtml(history) {
+        const order = ['Mythic', 'Legendary', 'Rare', 'Common'];
+        const list = Object.entries(history).sort((a, b) => order.indexOf(a[1].rarity) - order.indexOf(b[1].rarity) || b[1].count - a[1].count);
+        return list.length ? list.map(([name, u]) => `<div class="part" title="${u.desc}" style="--c:${RARITY[u.rarity]}">${icon(u.icon)}<span>${name}</span><b>${u.count > 1 ? '×' + u.count : ''}</b></div>`).join('') : '<p class="muted">Nothing yet. Level up to add parts.</p>';
+    },
+    recipeList(p) {
+        const name = (id) => UPGRADES.find((u) => u.id === id);
+        return RECIPES.map((r) => `<div class="recipe-card ${p?.recipes.has(r.id) ? 'done' : ''}"><h4>${icon(r.icon)}${r.name}</h4><p>${r.desc}</p><div class="needs">${r.needs.map((n) => `<span class="${p?.owns(n) ? 'have' : ''}">${icon(name(n).icon)}${name(n).name}</span>`).join('<i>+</i>')}</div></div>`).join('');
     },
 
-    renderPauseStats() {
-        const p = GameState.player;
-        const w = WEAPON_TYPES[p.currentWeapon];
-        const dmg = Math.floor(w.baseDamage * p.getTotalDmgMult());
+    // ─── Settings ───────────────────────────────────────────────────────────
+    settingsHtml(menu) {
+        const toggle = (k, label, sub) => `<label class="setting"><span>${label}<small>${sub}</small></span><input type="checkbox" class="switch" data-setting="${k}" ${Settings.get(k) ? 'checked' : ''}></label>`;
+        const range = (k, label) => `<label class="setting"><span>${label}</span><input type="range" min="0" max="100" data-setting="${k}" value="${Math.round(Settings.get(k) * 100)}"></label>`;
+        return range('masterVolume', 'Master volume') + range('sfxVolume', 'Sound effects') + range('musicVolume', 'Music')
+            + toggle('screenShake', 'Screen shake', 'Shake on big hits') + toggle('damageNumbers', 'Damage numbers', 'Show damage on fruit')
+            + toggle('autoFire', 'Auto-fire', 'Shoot without holding the button') + toggle('playerGauges', 'Status around the blender', 'Dash, Purée and power-up timers at your feet') + toggle('screenFlashes', 'Edge flashes', 'Tint the screen’s edge on big moments') + toggle('cameraLead', 'Camera leads the cursor', 'See further where you aim')
+            + (menu ? `<div class="setting danger"><span>Erase ${esc(Profiles.active.name)}’s progress<small>Upgrades, weapons, achievements and history. Other profiles aren’t affected</small></span><button class="btn ghost" data-act="wipeProfile" data-id="${Profiles.activeId}">Erase</button></div>` : '');
+    },
+    bindSettings() {
+        $('panelBody').querySelectorAll('[data-setting]').forEach((el) => el.addEventListener('input', () => {
+            Settings.set(el.dataset.setting, el.type === 'checkbox' ? el.checked : el.value / 100);
+            AudioEngine.applyVolume();
+            if (el.type === 'checkbox') AudioEngine.play('ui_click');
+        }));
+    },
 
-        // PHASE 2: Pause Menu Integration
-        const unlockedAchievements = Progression.data.achievements;
-        const unlockedIds = Object.keys(unlockedAchievements);
-        const unlockedCount = unlockedIds.length;
+    // ─── Profiles ───────────────────────────────────────────────────────────
+    renderProfiles() {
+        const card = (p) => {
+            const d = Profiles.read('progress', p.id), on = p.id === Profiles.activeId;
+            const info = d?.totalRuns ? `${nf(d.totalRuns)} run${d.totalRuns === 1 ? '' : 's'} · best wave ${d.highestWave || 0} · ${nf(d.essence || 0)} Essence` : 'New save';
+            const btn = (act, label) => `<button class="link" data-act="${act}" data-id="${p.id}">${label}</button>`;
+            return `<div class="profile ${on ? 'on' : ''}"><img src="${face(p.avatar)}" alt=""><div><h4>${esc(p.name)}</h4><p>${info}</p>
+                <div class="links">${btn('editProfile', 'Edit')}${btn('wipeProfile', 'Erase progress')}${Profiles.list.length > 1 ? btn('deleteProfile', 'Delete') : ''}</div></div>
+                ${on ? '<em>Playing</em>' : `<button class="btn" data-act="useProfile" data-id="${p.id}">Play</button>`}</div>`;
+        };
+        this.panel('Who’s playing?', Profiles.list.map(card).join(''), { extra: `<div class="wallet">${Profiles.list.length} / ${MAX_PROFILES}</div>`, cls: 'profiles',
+            footer: this.backButton() + `<button class="btn alt" data-act="editProfile" ${Profiles.list.length >= MAX_PROFILES ? 'disabled' : ''}>New profile</button>` });
+    },
+    renderProfileForm(id) {
+        const p = Profiles.list.find((k) => k.id === id), used = Profiles.list.map((k) => k.avatar);
+        const pic = this.formAvatar = p ? p.avatar : AVATARS.find((a) => !used.includes(a)) || AVATARS[0];
+        this.panel(p ? 'Edit profile' : 'New profile', `<label class="name-field"><span>Name</span><input id="profileName" type="text" maxlength="${MAX_NAME}" autocomplete="off" spellcheck="false" placeholder="Player ${Profiles.list.length + 1}" value="${p ? esc(p.name) : ''}"></label>
+            <h4 class="sub">Picture</h4><div class="avatars">${AVATARS.map((a) => `<button class="${a === pic ? 'on' : ''}" aria-pressed="${a === pic}" aria-label="${ENEMY_TYPES.find((e) => e.id === a).name}" data-act="pickAvatar" data-id="${a}"><img src="${face(a)}" alt=""></button>`).join('')}</div>`,
+        { footer: `<button class="btn ghost" data-act="profiles">${icon('back')}Back</button><button class="btn" id="saveProfile" data-act="saveProfile" ${p ? `data-id="${p.id}"` : ''}>${p ? 'Save' : 'Create and play'}</button>` });
+        $('profileName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('saveProfile').click(); });
+        $('profileName').focus();
+    },
 
-        let upgradesHtml = '';
-        for (const [name, data] of Object.entries(p.upgradeHistory)) {
-            upgradesHtml += `
-                <div class="upgrade-item">
-                    <span style="color:${this.getRarityColor(data.rarity)}">${name}</span>
-                    <span>x${data.count}</span>
-                </div>`;
+    // ─── Before a run ───────────────────────────────────────────────────────
+    showClassSelect() {
+        const unlocked = Progression.data.unlockedWeapons;
+        let sel = CLASSES.find((k) => k.id === Progression.data.selectedClass) || CLASSES[0];
+        if (sel.requiresWeapon && !unlocked.includes(sel.requiresWeapon)) sel = CLASSES[0];
+        const cards = CLASSES.map((k) => {
+            const locked = k.requiresWeapon && !unlocked.includes(k.requiresWeapon);
+            return `<button class="pick ${k === sel ? 'on' : ''}" data-act="pickClass" data-id="${k.id}" ${locked ? 'disabled' : ''}>${icon(locked ? 'lock' : k.icon)}<h4>${k.name}</h4><p>${k.desc}</p>${locked ? `<em>Unlock ${WEAPON_TYPES[k.requiresWeapon].name} in the shop</em>` : ''}</button>`;
+        }).join('');
+        const fixed = sel.requiresWeapon, cur = fixed ? sel.weapon : Progression.data.selectedWeapon;
+        const guns = UNLOCKABLE_WEAPONS.map((w) => { const t = WEAPON_TYPES[w.id], own = unlocked.includes(w.id); return `<button class="gun ${w.id === cur ? 'on' : ''}" data-act="pickWeapon" data-id="${w.id}" title="${t.desc}" ${!own || fixed ? 'disabled' : ''} style="--c:${t.color}">${icon(own ? t.icon : 'lock')}<span>${t.name}</span></button>`; }).join('');
+        this.panel('Choose your style', `<div class="picks">${cards}</div><h4 class="sub">Starting weapon${fixed ? ` <small>${sel.name} always starts with ${WEAPON_TYPES[sel.weapon].name}</small>` : ''}</h4><div class="guns">${guns}</div>`,
+            { footer: this.backButton() + `<button class="btn" data-act="modifiers">Next</button>` });
+        Progression.data.selectedClass = sel.id;
+    },
+    showModifiers() {
+        this.offeredCurse = CURSES[Math.floor(Math.random() * CURSES.length)];
+        this.offeredBlessings = [...BLESSINGS].sort(() => Math.random() - 0.5).slice(0, 3);
+        GameState.activeCurse = null; GameState.activeBlessing = this.offeredBlessings[0];
+        this.renderModifiers();
+    },
+    renderModifiers() {
+        const k = this.offeredCurse, on = !!GameState.activeCurse;
+        this.panel('Blessing and curse', `<h4 class="sub">Choose a blessing</h4><div class="picks three">${this.offeredBlessings.map((b) => `<button class="pick good ${GameState.activeBlessing === b ? 'on' : ''}" data-act="pickBlessing" data-id="${b.id}">${icon(b.icon)}<h4>${b.name}</h4><p>${b.desc}</p></button>`).join('')}</div>
+            <h4 class="sub">Take a curse for +25% Essence?</h4><button class="pick bad wide ${on ? 'on' : ''}" data-act="toggleCurse" aria-pressed="${on}">${icon(k.icon)}<div><h4>${k.name}</h4><p>${k.desc}</p></div><em>${on ? 'Accepted' : 'Declined'}</em></button>`,
+        { footer: `<button class="btn ghost" data-act="classes">${icon('back')}Back</button><button class="btn" data-act="play">Start blending</button>` });
+    },
+    showDaily() {
+        const ch = DailyChallengeManager.getTodaysChallenge(), done = DailyChallengeManager.isTodayCompleted(), d = String(ch.date);
+        const date = new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6)).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+        this.panel('Daily challenge', `<p class="lead">${date}. Everyone gets the same rules today.</p>${ch.mutators.map((m) => `<div class="mutator"><b>${m.name}</b><span>${m.desc}</span></div>`).join('')}
+            <div class="reward ${done ? 'done' : ''}">${icon(done ? 'check' : 'essence')}${done ? `Reward collected. Best yield: ${this.formatScore(DailyChallengeManager.getTodaysBestScore())}` : `Beat the first boss to earn +${ch.bonusEssence} Essence`}</div>`,
+        { footer: this.backButton() + `<button class="btn alt" data-act="playDaily">Start daily</button>` });
+    },
+
+    // ─── Shop ───────────────────────────────────────────────────────────────
+    renderShop() {
+        const d = Progression.data, have = d.essence;
+        const item = ({ kind, id, ic, name, desc, level, max, cost, block = '', color = '#ff9f1c' }) => {
+            const maxed = level >= max, can = !maxed && !block && have >= cost;
+            return `<div class="item ${maxed ? 'maxed' : can ? 'can' : ''}" style="--c:${color}">${icon(ic)}<div><h4>${name}</h4><p>${block || desc}</p>${max > 1 ? `<div class="levels">${Array.from({ length: max }, (_, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('')}</div>` : ''}</div>
+                <button data-act="buy" data-kind="${kind}" data-id="${id}" ${can ? '' : 'disabled'}>${maxed ? icon('check') : `${nf(cost)}${icon('essence')}`}</button></div>`;
+        };
+        const perms = PERMANENT_UPGRADES.map((u) => {
+            const level = d.permanentUpgrades[u.id] || 0, need = u.requires && !(d.permanentUpgrades[u.requires] >= 1);
+            return item({ kind: 'perm', id: u.id, ic: u.icon, name: u.name, desc: u.desc, level, max: u.maxLevel, cost: Progression.getUpgradeCost(u.id), block: need ? `Needs ${PERMANENT_UPGRADES.find((k) => k.id === u.requires).name}` : '' });
+        }).join('');
+        const guns = UNLOCKABLE_WEAPONS.filter((w) => w.id !== 'default').map((w) => { const t = WEAPON_TYPES[w.id]; return item({ kind: 'weapon', id: w.id, ic: t.icon, name: t.name, desc: t.desc, level: d.unlockedWeapons.includes(w.id) ? 1 : 0, max: 1, cost: w.cost, color: t.color }); }).join('');
+        const maxed = PERMANENT_UPGRADES.filter((u) => (d.permanentUpgrades[u.id] || 0) >= u.maxLevel).length;
+        const extra = d.prestige > 0 ? PRESTIGE_UPGRADES.map((u) => { const level = d.prestigeUpgrades?.[u.id] || 0; return item({ kind: 'prestige', id: u.id, ic: u.icon, name: u.name, desc: u.desc, level, max: u.maxLevel, cost: u.cost * (level + 1) * 200, color: '#ffd23f', block: d.prestige < u.prestige ? `Needs prestige ${u.prestige}` : '' }); }).join('') : '';
+        this.panel('Shop', `<h4 class="sub">Permanent upgrades</h4><div class="items">${perms}</div><h4 class="sub">Weapons <small>Start with them, or find them in a run</small></h4><div class="items">${guns}</div>
+            <h4 class="sub">Second press${d.prestige ? ` <small>Prestige ${d.prestige}</small>` : ''}</h4><div class="prestige"><p>${Progression.canPrestige() ? 'Everything is maxed. Press again to reset upgrades and unlock prestige parts.' : 'Max every permanent upgrade to prestige.'}</p><div class="meter"><i style="width:${(maxed / PERMANENT_UPGRADES.length) * 100}%"></i></div><button class="btn alt" data-act="prestige" ${Progression.canPrestige() ? '' : 'disabled'}>Prestige</button></div><div class="items">${extra}</div>`,
+        { extra: `<div class="wallet">${icon('essence')}${nf(have)}</div>`, footer: this.backButton() });
+    },
+    renderAchievements() {
+        const got = Progression.data.achievements, n = ACHIEVEMENTS.filter((a) => got[a.id]).length;
+        this.panel('Achievements', [...ACHIEVEMENTS].sort((a, b) => !!got[b.id] - !!got[a.id]).map((a) => `<div class="ach ${got[a.id] ? 'got' : ''}">${icon(got[a.id] ? a.icon : 'lock')}<div><h4>${a.name}</h4><p>${a.desc}</p></div><b>${got[a.id] ? icon('check') : `+${a.reward}`}</b></div>`).join(''), { extra: `<div class="wallet">${n} / ${ACHIEVEMENTS.length}</div>`, footer: this.backButton(), cls: 'grid-2' });
+    },
+    renderBestiary() {
+        const seen = Progression.data.enemyEncounters || {}, kills = Progression.data.enemyKills || {};
+        const card = (e, tip, boss) => { const known = seen[e.id] || kills[e.id]; return `<div class="beast ${known ? '' : 'unknown'} ${boss ? 'boss' : ''}"><img src="${portrait(e.id, e.color, 128)}" alt=""><h4>${known ? e.name : '???'}</h4><p>${known ? tip : 'Not met yet'}</p>${known ? `<small>${nf(kills[e.id] || 0)} juiced</small>` : ''}</div>`; };
+        const n = [...ENEMY_TYPES, ...BOSS_INFO].filter((e) => seen[e.id] || kills[e.id]).length;
+        this.panel('Bestiary', BOSS_INFO.map((b) => card(b, b.title + '.', true)).join('') + ENEMY_TYPES.map((e) => card(e, e.tip)).join(''), { extra: `<div class="wallet">${n} / ${ENEMY_TYPES.length + BOSS_INFO.length}</div>`, footer: this.backButton(), cls: 'beasts' });
+    },
+    renderHistory() {
+        const d = Progression.data, runs = d.runHistory || [];
+        const totals = `<div class="totals">${[['Runs', nf(d.totalRuns)], ['Fruit juiced', nf(d.totalKills)], ['Best yield', this.formatScore(d.highestScore)], ['Best wave', d.highestWave || 0], ['Best combo', nf(d.bestCombo) + '×']].map(([k, v]) => `<div><b>${v}</b><small>${k}</small></div>`).join('')}</div>`;
+        this.panel('Run history', totals + (runs.length ? runs.map((r) => { const cls = CLASSES.find((k) => k.id === r.classId) || CLASSES[0]; return `<div class="run">${icon(cls.icon)}<div><h4>${this.formatScore(r.score)}${r.victory ? ' <em>Won</em>' : ''}</h4><p>${cls.name} · level ${r.level} · wave ${r.wave ?? '?'} · ${nf(r.kills)} kills · ${r.bossKills} boss${r.bossKills === 1 ? '' : 'es'} · ${clock(r.playtime)}</p></div><small>${new Date(r.date).toLocaleDateString()}</small></div>`; }).join('') : '<p class="muted">No runs yet.</p>'), { footer: this.backButton() });
+    },
+
+    // ─── End of a run ───────────────────────────────────────────────────────
+    gameOver(victory, quit = false) {
+        if (GameState.runStats.runOver) return;
+        const s = GameState.runStats, p = GameState.player;
+        s.runOver = true; victory = victory || s.victory;
+        GameState.gameActive = false; GameState.paused = false; GameState.ult = null;
+        this.queue = []; this.open = null;
+        runAchievementCheck();
+        Music.setIntense(false);
+        if (!victory && !quit) { AudioEngine.play('game_over'); GameState.player.hp = 0; }
+
+        let daily = 0;
+        if (GameState.isDailyChallenge && s.bossKills >= 1 && DailyChallengeManager.completeChallenge(GameState.score)) {
+            daily = DailyChallengeManager.getTodaysChallenge().bonusEssence;
+            Progression.data.essence += daily; Progression.data.totalEssence += daily;
         }
-
-        // Build achievements HTML
-        let achievementsHtml = '';
-        // Sort achievements: Unlocked first, then Locked
-        const sortedAchievements = [...ACHIEVEMENTS].sort((a, b) => {
-            const unlockedA = !!unlockedAchievements[a.id];
-            const unlockedB = !!unlockedAchievements[b.id];
-            if (unlockedA && !unlockedB) return -1;
-            if (!unlockedA && unlockedB) return 1;
-            return 0; // Maintain original order otherwise
+        const time = Math.floor(GameState.time / 1000);
+        const { essence, prevBest } = Progression.endRun(GameState.score, p.level, s.kills, s.bossKills, GameState.maxCombo, time, {
+            wave: GameState.currentWave, classId: Progression.data.selectedClass, curseId: GameState.activeCurse?.id || null, blessingId: GameState.activeBlessing?.id || null,
+            damageDealt: Math.round(s.damageDealt), damageTaken: s.damageTaken, eliteKills: s.eliteKills, victory,
         });
-
-        for (const achievement of sortedAchievements) {
-            const unlocked = unlockedAchievements[achievement.id];
-            const lockClass = unlocked ? '' : 'locked';
-            achievementsHtml += `
-                <div class="achievement-item ${lockClass}">
-                    <span class="achievement-icon-small">${achievement.icon}</span>
-                    <div class="achievement-details">
-                        <div class="achievement-name-small">${achievement.name}</div>
-                        <div class="achievement-desc-small">${achievement.desc}</div>
-                    </div>
-                    <div class="achievement-reward-small">${unlocked ? '✓' : `+${achievement.reward}`}</div>
-                </div>
-            `;
-        }
-
-        this.pauseContent.innerHTML = `
-            <div class="tab-buttons">
-                <button class="tab-btn active" data-tab="stats">Stats</button>
-                <button class="tab-btn" data-tab="achievements">Achievements (${unlockedCount}/${ACHIEVEMENTS.length})</button>
-                <button class="tab-btn" data-tab="settings">Settings</button>
-            </div>
-
-            <div class="tab-content active" id="statsTab">
-                <div class="stat-block">
-                    <h3>Blender Stats</h3>
-                    <div class="stat-row"><span>Tool:</span> <span style="color:var(--primary)">${p.weaponName}</span></div>
-                    <div class="stat-row"><span>Blade Power:</span> <span>${dmg}</span></div>
-                    <div class="stat-row"><span>Est. DPS:</span> <span style="color:#55efc4">${Math.round((dmg * (1000 / (w.fireDelay / p.fireRateMult))) * (1 + p.bonusProjectiles))}</span></div>
-                    <div class="stat-row"><span>RPM:</span> <span>x${p.fireRateMult.toFixed(2)}</span></div>
-                    <div class="stat-row"><span>Seed Count:</span> <span>+${p.bonusProjectiles}</span></div>
-                    <div class="stat-row"><span>Pierce:</span> <span>${1 + p.bonusPierce}</span></div>
-                    <div class="stat-row"><span>Bounces:</span> <span>${p.bounces}</span></div>
-                    <div class="stat-row"><span>Crit Chance:</span> <span>${Math.round(Math.min(0.5, p.critChance) * 100)}%</span></div>
-                    <div class="stat-row"><span>Knockback:</span> <span>x${(p.knockbackMult || 1).toFixed(2)}</span></div>
-                    <div class="stat-row"><span>Armor:</span> <span>${Math.round((1 - Math.max(0.5, p.armorMult)) * 100)}% reduction</span></div>
-                    <div class="stat-row"><span>Evasion:</span> <span>${Math.round(p.evasion * 100)}%</span></div>
-                    <div class="stat-row"><span>Motor Speed:</span> <span>x${p.speedMult.toFixed(2)}</span></div>
-                    <div class="stat-row"><span>Re-rolls:</span> <span>${p.rerolls}</span></div>
-                </div>
-                <div class="stat-block">
-                    <h3>Installed Parts</h3>
-                    ${upgradesHtml || '<p style="color:#777">Stock Configuration.</p>'}
-                </div>
-            </div>
-            
-            <div class="tab-content" id="achievementsTab">
-                <div class="achievements-list">
-                    ${achievementsHtml}
-                </div>
-            </div>
-
-            <div class="tab-content" id="settingsTab">
-                <div class="stat-block" style="display:flex; flex-direction:column; gap:14px;">
-                    <div class="setting-item">
-                        <label style="display:flex; justify-content:space-between; align-items:center;">
-                            <span>Screen Shake</span>
-                            <div class="toggle-switch">
-                                <input type="checkbox" id="pauseSettingScreenShake" ${Settings.get('screenShake') ? 'checked' : ''}>
-                                <span class="toggle-slider"></span>
-                            </div>
-                        </label>
-                    </div>
-                    <div class="setting-item">
-                        <label style="display:flex; justify-content:space-between; align-items:center;">
-                            <span>Damage Numbers</span>
-                            <div class="toggle-switch">
-                                <input type="checkbox" id="pauseSettingDamageNumbers" ${Settings.get('damageNumbers') ? 'checked' : ''}>
-                                <span class="toggle-slider"></span>
-                            </div>
-                        </label>
-                    </div>
-                    <div class="setting-item">
-                        <label style="display:flex; justify-content:space-between; align-items:center;">
-                            <span>Auto-Fire</span>
-                            <div class="toggle-switch">
-                                <input type="checkbox" id="pauseSettingAutoFire" ${Settings.get('autoFire') ? 'checked' : ''}>
-                                <span class="toggle-slider"></span>
-                            </div>
-                        </label>
-                    </div>
-                    <div class="setting-item">
-                        <label>
-                            <span>Master Volume</span>
-                            <input type="range" id="pauseSettingMasterVolume" min="0" max="100"
-                                value="${Math.round(Settings.get('masterVolume') * 100)}"
-                                style="width:100%; margin-top:6px; accent-color:var(--primary);">
-                        </label>
-                    </div>
-                </div>
-            </div>
-        `;
-
-        // Add tab switching functionality
-        const tabButtons = this.pauseContent.querySelectorAll('.tab-btn');
-        const tabContents = this.pauseContent.querySelectorAll('.tab-content');
-
-        tabButtons.forEach(btn => {
-            btn.addEventListener('click', () => {
-                const tabName = btn.dataset.tab;
-
-                // Update button states
-                tabButtons.forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-
-                // Update content visibility
-                tabContents.forEach(content => {
-                    if (content.id === `${tabName}Tab`) {
-                        content.classList.add('active');
-                    } else {
-                        content.classList.remove('active');
-                    }
-                });
-            });
-        });
-
-        // Wire up pause settings controls
-        const pShake = this.pauseContent.querySelector('#pauseSettingScreenShake');
-        const pDmgNum = this.pauseContent.querySelector('#pauseSettingDamageNumbers');
-        const pAutoFire = this.pauseContent.querySelector('#pauseSettingAutoFire');
-        const pVolume = this.pauseContent.querySelector('#pauseSettingMasterVolume');
-        if (pShake) pShake.addEventListener('change', e => Settings.set('screenShake', e.target.checked));
-        if (pDmgNum) pDmgNum.addEventListener('change', e => Settings.set('damageNumbers', e.target.checked));
-        if (pAutoFire) pAutoFire.addEventListener('change', e => Settings.set('autoFire', e.target.checked));
-        if (pVolume) pVolume.addEventListener('input', e => Settings.set('masterVolume', e.target.value / 100));
-    }
+        this.summary = { victory, quit, daily, essence, prevBest, time };
+        setTimeout(() => { if (!GameState.gameActive) { $('hud').classList.add('hidden'); this.toasts = []; $('toasts').innerHTML = ''; this.renderSummary('summary'); } }, victory || quit ? 100 : 1500);
+    },
+    renderSummary(tab) {
+        const m = this.summary, s = GameState.runStats, p = GameState.player, best = m.prevBest;
+        const cell = (k, v, isBest) => `<div class="cell"><small>${k}</small><b>${v}</b>${isBest ? '<em>Best</em>' : ''}</div>`;
+        const list = (items) => `<div class="parts">${items}</div>`;
+        const body = tab === 'build' ? this.damageHtml() + `<h4 class="sub">Parts</h4>${list(this.partsHtml(p.upgradeHistory))}` + (p.recipes.size ? `<h4 class="sub">Recipes</h4>${list(RECIPES.filter((r) => p.recipes.has(r.id)).map((r) => `<div class="part" style="--c:#c77dff">${icon(r.icon)}<span>${r.name}</span></div>`).join(''))}` : '')
+            : this.runCardHtml() + `<div class="cells">${cell('Yield', this.formatScore(GameState.score), GameState.score > best.score)}${cell('Time', clock(m.time))}${cell('Level', p.level, p.level > best.level)}${cell('Waves', GameState.currentWave, GameState.currentWave > best.wave)}${cell('Fruit juiced', nf(s.kills))}${cell('Bosses', s.bossKills)}${cell('Best combo', GameState.maxCombo + '×', GameState.maxCombo > best.combo)}${cell('Damage dealt', short(s.damageDealt))}${cell('Damage taken', nf(s.damageTaken))}</div>
+               ${s.achievements.length ? `<div class="earned"><small>New achievements</small>${s.achievements.map((a) => `<span title="${a.desc}">${icon(a.icon)}${a.name}</span>`).join('')}</div>` : ''}<div class="payout"><div>${icon('essence')}<b>+${nf(m.essence + s.achievementEssence + m.daily)}</b> Essence</div><small>${[`Run +${m.essence}${GameState.activeCurse ? ' (cursed ×1.25)' : ''}`, s.achievementEssence ? `Achievements +${s.achievementEssence}` : '', m.daily ? `Daily +${m.daily}` : ''].filter(Boolean).join(' · ')}</small></div>`;
+        const tabs = [['summary', 'Summary'], ['build', 'Build']].map(([id, l]) => `<button class="tab ${id === tab ? 'on' : ''}" data-act="summaryTab" data-tab="${id}">${l}</button>`).join('');
+        const again = GameState.isDailyChallenge ? 'daily' : 'classes';
+        this.panel(m.victory ? 'Juice overflow!' : m.quit ? 'Run ended' : 'Blender broken', body, { extra: `<div class="tabs">${tabs}</div>`, footer: `<button class="btn ghost" data-act="menu">Menu</button><button class="btn ghost" data-act="shop">${icon('cart')}Shop</button><button class="btn" data-act="${again}">Play again</button>` });
+    },
+    /** What ended the run, and what you took into it. */
+    runCardHtml() {
+        const p = GameState.player, by = p.lastHitBy, m = this.summary;
+        let left = '';
+        if (p.hp <= 0 && by) {
+            const name = typeof by === 'string' ? by : `${by.elite ? by.elite.name + ' ' : ''}${by.bossName || by.config?.name || 'Small fry'}`;
+            left = `<div class="killer">${typeof by === 'string' ? icon('skull') : `<img src="${portrait(by.id, by.color, 128)}" alt="">`}<div><small>Defeated by</small><b>${name}</b></div></div>`;
+        } else if (m.victory) left = `<div class="killer won">${icon('trophy')}<div><small>Juicing Hour</small><b>Survived</b></div></div>`;
+        const cls = CLASSES.find((k) => k.id === Progression.data.selectedClass) || CLASSES[0], w = WEAPON_TYPES[p.currentWeapon];
+        const tag = (ic, label, c) => `<span style="--c:${c}">${icon(ic)}${label}</span>`;
+        const load = [tag(cls.icon, cls.name, '#ff9f1c'), tag(w.icon, w.name, w.color)];
+        if (GameState.activeBlessing) load.push(tag(GameState.activeBlessing.icon, GameState.activeBlessing.name, '#8be04e'));
+        if (GameState.activeCurse) load.push(tag(GameState.activeCurse.icon, GameState.activeCurse.name, '#ff7a8f'));
+        return `<div class="run-card">${left}<div class="loadout">${load.join('')}</div></div>`;
+    },
+    /** Which parts of the build did the work. */
+    damageHtml() {
+        const src = Object.entries(GameState.runStats.sources).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]), total = src.reduce((n, [, v]) => n + v, 0);
+        if (!total) return '';
+        const label = (k) => (k === 'Weapon' ? WEAPON_TYPES[GameState.player.currentWeapon].name : k === 'Arena' ? 'Barrels and hazards' : k);
+        return `<h4 class="sub">Damage dealt <small>${short(total)} in total</small></h4>${src.slice(0, 8).map(([k, v]) => `<div class="dmg-row"><span>${label(k)}</span><div><i style="width:${(v / src[0][1]) * 100}%"></i></div><b>${short(v)}</b><small>${v / total < 0.01 ? '<1' : Math.round((v / total) * 100)}%</small></div>`).join('')}`;
+    },
 };

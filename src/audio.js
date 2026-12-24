@@ -1,318 +1,128 @@
-// src/audio.js — Web Audio API synthesizer. All sounds are procedurally generated.
+/* src/audio.js — plays the rendered sound set in assets/sfx.
+ *
+ * The files are built by tools/sfx/build_sfx.py. The number after each name is
+ * how many variants exist; one is picked at random without an immediate repeat.
+ */
 import { Settings } from './settings.js';
+import { VIEW } from './state.js';
 
-const AudioEngine = {
-    ctx: null,
-    masterGain: null,
-    _pendingTimeouts: [],
+const SOUNDS = {
+    shoot_blade: 3, shoot_sniper: 3, shoot_minigun: 5, shoot_rocket: 3, shoot_plasma: 3, shoot_void: 3, shoot_shotgun: 3, shoot_laser: 4, shoot_boomerang: 3,
+    hit: 5, crit: 3, splat_small: 6, splat_big: 4, explode: 3, enemy_shoot: 3, elite: 2,
+    hurt: 3, dash: 3, perfect_dodge: 2, dash_ready: 1, ult_ready: 1, ult: 1, ult_end: 1, shield_block: 3, game_over: 1,
+    orb: 3, level_up: 1, upgrade: 2, recipe: 1, combo: 1, pickup: 2, heal: 1, crate: 3, freeze: 1,
+    wave: 1, stage: 1, hazard_warn: 1,
+    boss_spawn: 1, boss_phase: 1, boss_death: 1, slam: 2, charge: 2, volley: 3, fire: 2, juicing_hour: 1, victory: 1,
+    achievement: 1, ui_hover: 3, ui_click: 2, ui_back: 1, ui_buy: 1, ui_error: 1,
+};
+// Shortest gap (ms) between two plays of the same sound, so crowds don't turn to noise
+const THROTTLE = { hit: 45, crit: 60, splat_small: 45, splat_big: 70, shoot_minigun: 80, shoot_laser: 95, enemy_shoot: 70, orb: 35, shield_block: 60, volley: 70, hurt: 120, hazard_warn: 120, ui_hover: 40, fire: 250, slam: 80, crate: 60 };
+const MAX_VOICES = 28;
+// Constant combat noise. It dips for a moment whenever one of the CUES plays
+const ROUTINE = /^(shoot_|splat_|hit$|crit$|enemy_shoot$|explode$|volley$|orb$|crate$|fire$)/;
+const CUES = new Set(['hurt', 'perfect_dodge', 'dash_ready', 'ult_ready', 'heal', 'pickup', 'combo', 'hazard_warn', 'charge', 'elite', 'wave', 'level_up', 'recipe', 'boss_spawn', 'boss_phase', 'boss_death']);
 
-    // Tracked setTimeout — IDs are stored so cancelAll() can clear them
-    _delay(fn, ms) {
-        this._pendingTimeouts.push(setTimeout(fn, ms));
-    },
+export const AudioEngine = {
+    ctx: null, sfx: null, music: null,
+    buffers: new Map(),
+    last: {}, lastVariant: {},
+    voices: 0,
+    orbChain: 0, orbTime: 0,
 
-    // Cancel all pending audio timeouts (call on game over / pause)
-    cancelAll() {
-        this._pendingTimeouts.forEach(clearTimeout);
-        this._pendingTimeouts = [];
-    },
-
-    _init() {
-        if (this.ctx) return;
-        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-        this.masterGain = this.ctx.createGain();
-        this.masterGain.connect(this.ctx.destination);
-    },
-
-    _volume() {
-        const v = Settings.get('masterVolume');
-        return (v !== undefined && v !== null) ? v : 0.5;
-    },
-
-    // Resume context on first user interaction (browser policy)
+    /** Browsers only allow sound after a click or key press; main.js calls this then. */
     resume() {
-        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+        if (!this.ctx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            this.ctx = new Ctx({ sampleRate: 48000 });
+            // Soft clip on the master, so a big pile-up of sounds rounds off instead of crackling
+            const clip = this.ctx.createWaveShaper();
+            const curve = new Float32Array(1025);
+            for (let i = 0; i < 1025; i++) { const v = (i / 512 - 1) * 1.6; curve[i] = Math.tanh(v) / Math.tanh(1.6) * 0.98; }
+            clip.curve = curve;
+            this.pre = this.ctx.createGain(); this.pre.gain.value = 1 / 1.6;
+            this.pre.connect(clip); clip.connect(this.ctx.destination);
+            this.sfx = this.ctx.createGain(); this.sfx.connect(this.pre);
+            this.routine = this.ctx.createGain(); this.routine.connect(this.sfx);
+            this.music = this.ctx.createGain(); this.music.connect(this.pre);
+            this.applyVolume();
+            this.load();
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume();
     },
 
-    // Core tone builder: oscillator → gain envelope → master
-    _tone(type, freq, duration, gainPeak = 0.4, freqEnd = null, delay = 0) {
-        this._init();
-        const vol = this._volume();
-        if (vol <= 0) return;
-
-        const now = this.ctx.currentTime + delay;
-        const osc = this.ctx.createOscillator();
-        const g = this.ctx.createGain();
-
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, now);
-        if (freqEnd !== null) osc.frequency.exponentialRampToValueAtTime(freqEnd, now + duration);
-
-        g.gain.setValueAtTime(0, now);
-        g.gain.linearRampToValueAtTime(gainPeak * vol, now + 0.008);
-        g.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
-        osc.connect(g); g.connect(this.masterGain);
-        osc.start(now); osc.stop(now + duration + 0.05);
+    duck() {
+        const g = this.routine.gain, t = this.ctx.currentTime;
+        g.cancelScheduledValues(t); g.setTargetAtTime(0.35, t, 0.012); g.setTargetAtTime(1, t + 0.28, 0.14);
     },
 
-    // Noise burst (for shotgun / explosions)
-    _noise(duration, gainPeak = 0.3, highpass = 500, lowpass = null, delay = 0) {
-        this._init();
-        const vol = this._volume();
-        if (vol <= 0) return;
+    applyVolume() {
+        if (!this.ctx) return;
+        const m = Settings.get('masterVolume');
+        this.sfx.gain.value = m * Settings.get('sfxVolume') * 1.25;
+        this.music.gain.value = m * Settings.get('musicVolume') * 0.6;
+    },
 
-        const now = this.ctx.currentTime + delay;
-        const bufSize = Math.floor(this.ctx.sampleRate * (duration + 0.05));
-        const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
-        const data = buf.getChannelData(0);
-        for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+    async load() {
+        const embedded = window.FRUIT_SFX; // the standalone build inlines the files as base64
+        const jobs = [];
+        for (const [id, n] of Object.entries(SOUNDS)) {
+            this.buffers.set(id, []);
+            for (let v = 1; v <= n; v++) {
+                const name = `${id}_0${v}`;
+                jobs.push((async () => {
+                    try {
+                        let data;
+                        if (embedded) data = Uint8Array.from(atob(embedded[name]), (ch) => ch.charCodeAt(0)).buffer;
+                        else {
+                            const res = await fetch(`assets/sfx/${name}.ogg`);
+                            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                            data = await res.arrayBuffer();
+                        }
+                        this.buffers.get(id).push(await this.ctx.decodeAudioData(data));
+                    } catch (e) { console.warn(`Sound ${name} did not load:`, e); }
+                })());
+            }
+        }
+        await Promise.all(jobs);
+    },
+
+    /** @param {{x?: number, rate?: number, gain?: number, throttle?: number}} opts x: world position, for panning */
+    play(id, { x, rate = 1, gain = 1, throttle } = {}) {
+        const list = this.buffers.get(id);
+        if (!this.ctx || !list || !list.length || this.ctx.state !== 'running') return;
+        const now = performance.now();
+        if (now - (this.last[id] || -1e9) < (throttle ?? THROTTLE[id] ?? 0)) return;
+        if (this.voices >= MAX_VOICES && THROTTLE[id]) return; // only drop the frequent, unimportant ones
+        this.last[id] = now;
+        if (CUES.has(id)) this.duck();
+        const out = ROUTINE.test(id) ? this.routine : this.sfx;
+
+        let v = Math.floor(Math.random() * list.length);
+        if (list.length > 1 && v === this.lastVariant[id]) v = (v + 1) % list.length;
+        this.lastVariant[id] = v;
 
         const src = this.ctx.createBufferSource();
-        src.buffer = buf;
-
-        let node = src;
-
-        const hp = this.ctx.createBiquadFilter();
-        hp.type = 'highpass';
-        hp.frequency.value = highpass;
-        node.connect(hp); node = hp;
-
-        if (lowpass !== null) {
-            const lp = this.ctx.createBiquadFilter();
-            lp.type = 'lowpass';
-            lp.frequency.value = lowpass;
-            node.connect(lp); node = lp;
-        }
-
-        const g = this.ctx.createGain();
-        g.gain.setValueAtTime(gainPeak * vol, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
-        node.connect(g); g.connect(this.masterGain);
-        src.start(now); src.stop(now + duration + 0.05);
+        src.buffer = list[v]; src.playbackRate.value = rate;
+        const g = this.ctx.createGain(); g.gain.value = gain;
+        src.connect(g);
+        if (x !== undefined && this.ctx.createStereoPanner) {
+            const pan = this.ctx.createStereoPanner();
+            pan.pan.value = Math.max(-0.7, Math.min(0.7, ((x - VIEW.x) / VIEW.w - 0.5) * 1.3));
+            g.connect(pan); pan.connect(out);
+        } else g.connect(out);
+        this.voices++;
+        src.onended = () => { this.voices--; };
+        src.start();
     },
 
-    // ─── Game event sounds ───
-
-    playShoot(weaponType) {
-        this._init();
-        this.resume();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        switch (weaponType) {
-            case 'sniper':
-                // Deep thump + sharp transient click + tail
-                this._tone('sawtooth', 110, 0.35, 0.55, 45);
-                this._noise(0.08, 0.18, 1200, 4000);
-                this._tone('sine', 60, 0.5, 0.25, 30, 0.01);
-                break;
-            case 'minigun':
-                // Short punchy tick
-                this._tone('square', 380, 0.05, 0.18, 220);
-                this._noise(0.04, 0.08, 600, 3000);
-                break;
-            case 'shotgun':
-                // Wide noise blast with bass body
-                this._noise(0.18, 0.5, 120, 5000);
-                this._tone('sawtooth', 160, 0.15, 0.4, 60);
-                this._noise(0.08, 0.2, 2000, null, 0.02);
-                break;
-            case 'rocket':
-                // Whoosh + low boom
-                this._tone('sawtooth', 80, 0.4, 0.55, 35);
-                this._noise(0.25, 0.28, 80, 800);
-                this._tone('sine', 45, 0.45, 0.3, 25, 0.05);
-                break;
-            case 'laser':
-                // Sharp zap with pitch sweep
-                this._tone('sine', 1400, 0.06, 0.3, 700);
-                this._tone('square', 800, 0.04, 0.12, 400);
-                this._noise(0.03, 0.08, 3000, null);
-                break;
-            case 'boomerang':
-                // Wobbly whoosh
-                this._tone('triangle', 280, 0.35, 0.32, 560);
-                this._tone('sine', 140, 0.3, 0.2, 210, 0.05);
-                break;
-            case 'plasma':
-                // Electric charge + discharge
-                this._tone('sine', 500, 0.05, 0.22, 1100);
-                this._tone('square', 300, 0.08, 0.15, 600, 0.03);
-                this._noise(0.04, 0.06, 1500, null, 0.02);
-                break;
-            case 'void':
-                // Deep sub bass with distortion
-                this._tone('sawtooth', 55, 0.5, 0.5, 25);
-                this._tone('square', 110, 0.4, 0.2, 50, 0.02);
-                this._noise(0.15, 0.15, 50, 200);
-                break;
-            default: // 'default' blade
-                this._tone('triangle', 320, 0.12, 0.22, 180);
-                this._noise(0.06, 0.08, 800, 4000);
-                break;
-        }
-    },
-
-    playHit() {
-        this._init();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        this._tone('sine', 900, 0.05, 0.14, 350);
-        this._noise(0.04, 0.07, 1000, 5000);
-    },
-
-    playDeath(radius = 15) {
-        this._init();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        const freq = Math.max(80, 550 - radius * 7);
-        this._tone('sawtooth', freq, 0.22, 0.4, freq * 0.35);
-        this._noise(0.12, 0.2, 250, 2000);
-        this._tone('sine', freq * 0.5, 0.25, 0.18, freq * 0.2, 0.04);
-    },
-
-    playPlayerHit() {
-        this._init();
-        this.resume();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        // Heavy impact with low rumble
-        this._tone('sawtooth', 75, 0.35, 0.65, 35);
-        this._noise(0.2, 0.4, 40, 400);
-        this._tone('square', 150, 0.15, 0.3, 60, 0.03);
-    },
-
-    playLevelUp() {
-        this._init();
-        this.resume();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        // Ascending arpeggio with harmonics
-        const notes = [523, 659, 784, 1047];
-        notes.forEach((freq, i) => {
-            const t = i * 90;
-            this._delay(() => {
-                this._tone('sine', freq, 0.28, 0.35);
-                this._tone('triangle', freq * 2, 0.2, 0.12);
-            }, t);
-        });
-        // Final shimmer
-        this._delay(() => this._tone('sine', 2093, 0.25, 0.18, 2637), 400);
-    },
-
-    playBossSpawn() {
-        this._init();
-        this.resume();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        // Ominous low drone sweep
-        this._tone('sawtooth', 50, 1.5, 0.55, 38);
-        this._noise(0.8, 0.22, 60, 300);
-        this._delay(() => {
-            this._tone('sawtooth', 75, 0.9, 0.45, 55);
-            this._tone('square', 37, 0.8, 0.3, 28, 0.05);
-        }, 500);
-        // Warning stab
-        this._delay(() => this._tone('sine', 220, 0.4, 0.5, 110), 1200);
-    },
-
-    playBossDeath() {
-        this._init();
-        this.resume();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        // Big explosion
-        this._noise(0.7, 0.75, 40, 600);
-        this._tone('sawtooth', 90, 1.0, 0.7, 18);
-        this._tone('sine', 45, 1.0, 0.4, 20, 0.05);
-        // Descending victory fanfare
-        this._delay(() => {
-            const notes = [1047, 880, 784, 659, 523];
-            notes.forEach((freq, i) => {
-                AudioEngine._delay(() => {
-                    AudioEngine._tone('sine', freq, 0.35, 0.45);
-                    AudioEngine._tone('triangle', freq * 1.5, 0.25, 0.15);
-                }, i * 110);
-            });
-        }, 300);
-    },
-
-    playUpgrade() {
-        this._init();
-        this.resume();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        // Bright chime
-        this._tone('sine', 880, 0.18, 0.28);
-        this._tone('triangle', 1320, 0.14, 0.22, null, 0.08);
-        this._tone('sine', 1760, 0.1, 0.18, null, 0.16);
-    },
-
-    playComboMilestone(combo) {
-        this._init();
-        this.resume();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        const baseFreq = combo >= 100 ? 1047 : (combo >= 50 ? 784 : 523);
-        this._tone('sine', baseFreq, 0.3, 0.45);
-        this._tone('triangle', baseFreq * 1.25, 0.22, 0.3, null, 0.08);
-        this._tone('sine', baseFreq * 2, 0.15, 0.2, null, 0.16);
-        if (combo >= 100) this._noise(0.12, 0.1, 2000, null, 0.05);
-    },
-
-    playDash() {
-        this._init();
-        this.resume();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        // Quick whoosh
-        this._tone('sine', 300, 0.18, 0.22, 1400);
-        this._noise(0.12, 0.1, 600, null);
-    },
-
-    playEliteSpawn() {
-        this._init();
-        this.resume();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        // Threatening double-tone sting
-        this._tone('sawtooth', 200, 0.3, 0.4, 100);
-        this._tone('square', 300, 0.25, 0.3, 150, 0.08);
-        this._delay(() => this._tone('triangle', 440, 0.25, 0.3), 200);
-    },
-
-    playJuicingHour() {
-        this._init();
-        this.resume();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        // Epic climax fanfare
-        this._noise(0.4, 0.3, 60, 500);
-        const stabs = [523, 659, 784, 880, 1047, 1319];
-        stabs.forEach((freq, i) => {
-            this._delay(() => {
-                this._tone('sawtooth', freq, 0.4, 0.5, freq * 0.8);
-                this._tone('sine', freq * 2, 0.3, 0.3);
-            }, i * 80);
-        });
-    },
-
-    playVictory() {
-        this._init();
-        this.resume();
-        const vol = this._volume();
-        if (vol <= 0) return;
-        // Triumphant fanfare
-        this._noise(0.2, 0.2, 1000, null);
-        const melody = [523, 523, 784, 784, 1047, 1047, 1319, 1319, 1047];
-        melody.forEach((freq, i) => {
-            this._delay(() => {
-                this._tone('sine', freq, 0.35, 0.4);
-                this._tone('triangle', freq * 1.5, 0.2, 0.2);
-            }, i * 120);
-        });
+    /** Orbs collected in quick succession climb a pentatonic scale. */
+    playOrb() {
+        const now = performance.now();
+        this.orbChain = now - this.orbTime < 500 ? Math.min(this.orbChain + 1, 14) : 0;
+        this.orbTime = now;
+        const scale = [0, 2, 4, 7, 9];
+        const semis = scale[this.orbChain % 5] + 12 * Math.floor(this.orbChain / 5);
+        this.play('orb', { rate: 2 ** ((semis - 5) / 12) });
     },
 };
-
-export { AudioEngine };

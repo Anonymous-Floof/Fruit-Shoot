@@ -1,151 +1,114 @@
-export const canvas = document.querySelector('canvas');
-export const c = canvas.getContext('2d');
+/* src/state.js — canvas, view/camera and shared run state */
 
-canvas.width = window.innerWidth;
-canvas.height = window.innerHeight;
+export const canvas = document.getElementById('canvas');
+export const c = canvas.getContext('2d', { alpha: false });
 
-window.addEventListener('resize', () => {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
+// The arena is a fixed-size world seen through a camera, so every screen size
+// plays the same game. VIEW is the visible part, in world units.
+export const WORLD = { w: 2400, h: 1600 };
+export const VIEW = { x: 0, y: 0, w: 1600, h: 900, scale: 1, cssScale: 1 };
+
+const VIEW_HEIGHT = 900;
+const VIEW_MAX_WIDTH = 1750;
+
+export function resizeView() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const w = Math.max(320, window.innerWidth);
+    const h = Math.max(240, window.innerHeight);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    VIEW.cssScale = Math.max(h / VIEW_HEIGHT, w / VIEW_MAX_WIDTH);
+    VIEW.scale = VIEW.cssScale * dpr;
+    VIEW.w = w / VIEW.cssScale;
+    VIEW.h = h / VIEW.cssScale;
+}
+resizeView();
+window.addEventListener('resize', resizeView);
+
+export function centerCamera(x, y, ease = 1) {
+    const tx = VIEW.w >= WORLD.w ? (WORLD.w - VIEW.w) / 2 : Math.max(-40, Math.min(WORLD.w - VIEW.w + 40, x - VIEW.w / 2));
+    const ty = VIEW.h >= WORLD.h ? (WORLD.h - VIEW.h) / 2 : Math.max(-40, Math.min(WORLD.h - VIEW.h + 40, y - VIEW.h / 2));
+    VIEW.x += (tx - VIEW.x) * ease;
+    VIEW.y += (ty - VIEW.y) * ease;
+}
+
+export function inView(x, y, margin = 0) {
+    return x > VIEW.x - margin && x < VIEW.x + VIEW.w + margin && y > VIEW.y - margin && y < VIEW.y + VIEW.h + margin;
+}
+
+const freshRunStats = () => ({
+    sources: {}, achievements: [], kills: 0, bossKills: 0, damageDealt: 0, damageTaken: 0,
+    weaponsUsed: new Set(), highCombos: 0, dashCount: 0, orbsCollected: 0,
+    eliteKills: 0, achievementEssence: 0, perfectDodges: 0, pureeCount: 0, recipes: 0,
+    defeatedPrickleClean: false, podHits: 0, victory: false, runOver: false,
 });
 
 export const GameState = {
-    player: null,
-    projectiles: [],
-    enemyProjectiles: [],
-    enemies: [],
-    particles: [],
-    expOrbs: [],
-    damageNumbers: [],
     keys: { w: false, a: false, s: false, d: false, space: false },
-    mouse: { x: 0, y: 0, down: false },
-    score: 0,
-    activeBoss: null,
+    // Screen position in CSS pixels; x/y are refreshed into world units every step
+    mouse: { sx: 0, sy: 0, x: 0, y: 0, down: false },
+
+    player: null,
     gameActive: false,
     paused: false,
-
-    // NEW FLAG to prevent circular dependency
-    pendingBoss: false,
-
-    // Combo System
-    combo: 0,
-    maxCombo: 0,
-    comboTimer: 0,
-    comboDecayTime: 2000, // ms before combo resets
-
-    // Wave System (every 5 levels = 1 wave)
-    currentWave: 0,
-    lastWaveLevel: 0,
-    waveBanner: null, // { text, timer } for banner display
-
-    // Run Statistics
-    runStats: {
-        kills: 0,
-        bossKills: 0,
-        startTime: 0,
-        damageDealt: 0,
-        damageTaken: 0,
-        weaponsUsed: new Set(), // Track weapon types used
-        highCombos: 0, // Count of combos >= 75
-        achievementEssence: 0,
-    },
-
-    // Mutator Effects (set at run start)
-    mutatorEffects: {
-        turbo: false,
-        noEvasion: false,
-        noHeal: false,
-    },
-
-    // PHASE 2: Visual Effects
-    screenShake: {
-        intensity: 0,
-        timer: 0
-    },
-    slowMotion: {
-        multiplier: 1.0,
-        timer: 0
-    },
-
-    // Laser beam render data (set each frame by Player.shoot when laser is active)
-    laserBeam: null,
-
-    // Run modifiers chosen before each run
+    introHold: 0,
+    releases: new Map(), // key releases waiting for the next step
     activeBlessing: null,
     activeCurse: null,
 
-    // Mid-run random events
-    nextEventWave: 4, // First event triggers after wave 4
-
-    // The Juicing Hour endgame (wave 15)
-    juicingHour: { active: false, timer: 0, bossInterval: 0 },
-
-    // Wave stall catch-up timer (ms on current wave without progression)
-    waveStallTimer: 0,
-
     reset() {
+        this.time = 0;              // simulated ms; stops while paused
         this.projectiles = [];
         this.enemyProjectiles = [];
         this.enemies = [];
-        this.particles = [];
         this.expOrbs = [];
-        this.damageNumbers = [];
+        this.pickups = [];
+        this.zones = [];            // ground hazards: acid, goo, lava, nests, pods, cage berries…
+        this.telegraphs = [];       // warnings that fire a callback when they fill up
+        this.shockwaves = [];
+        this.beams = [];
+        this.laserBeam = null;
+        this.ult = null;
+        this.acting = null;
+
         this.score = 0;
         this.activeBoss = null;
         this.gameActive = true;
-        this.paused = false;
-        this.pendingBoss = false;
+        this.paused = false; this.introHold = 0;
 
-        // Reset combo
         this.combo = 0;
         this.maxCombo = 0;
         this.comboTimer = 0;
+        this.comboDecayTime = 2500;
 
-        // Reset wave system
-        this.currentWave = 0;
-        this.lastWaveLevel = 0;
-        this.waveBanner = null;
+        // Run flow (see director.js)
+        this.currentWave = 0;       // waves completed
+        this.stageIndex = 0;        // which arena
+        this.phase = 'wave';        // wave | bossIntro | boss | travel | juicing
+        this.phaseTimer = 0;
+        this.waveKills = 0;
+        this.waveQuota = 1;
+        this.endless = false;
+        this.juicingHour = { active: false, timer: 0, bossTimer: 0, queue: [] };
+        this.banner = null;
+        this.freezeTimer = 0;
 
-        // Reset run stats
-        this.runStats = {
-            kills: 0,
-            bossKills: 0,
-            startTime: Date.now(),
-            damageDealt: 0,
-            damageTaken: 0,
-            weaponsUsed: new Set(),
-            highCombos: 0,
-            dashCount: 0,
-            orbsCollected: 0,
-            eliteKills: 0,
-            achievementEssence: 0,
-        };
-
-        // Mutator effects are set by engine.initGame
-        this.mutatorEffects = {
-            turbo: false,
-            noEvasion: false,
-            noHeal: false,
-        };
-
-        // Reset visual effects
-        this.screenShake = { intensity: 0, timer: 0 };
-        this.slowMotion = { multiplier: 1.0, timer: 0 };
-        this.laserBeam = null;
-        this.activeBlessing = null;
-        this.activeCurse = null;
-        this.cactusPods = [];
-        this.guavaNests = [];
-        this.trailZones = [];
-        this.acidPools = [];
-        this.berryWalls = [];
-        this.shadowClones = [];
-        this.bossAoE = [];
-        this.nextEventWave = 4;
-        this.juicingHour = { active: false, timer: 0, bossInterval: 0 };
-        this.waveStallTimer = 0;
-
-        // Reset daily challenge flag
+        this.runStats = freshRunStats();
+        this.mutatorEffects = {};
         this.isDailyChallenge = false;
-    }
+
+        this.screenShake = { intensity: 0, timer: 0 };
+        this.slowMotion = { multiplier: 1, timer: 0 };
+        this.wind = { x: 0, y: 0 };
+        this.gravity = [];          // persimmons currently bending shots
+    },
+
+    shake(intensity, timer) {
+        if (intensity >= this.screenShake.intensity) this.screenShake = { intensity, timer };
+    },
+    slowMo(multiplier, timer) {
+        this.slowMotion = { multiplier, timer };
+    },
 };
+GameState.reset();
+GameState.gameActive = false;

@@ -12,119 +12,83 @@ A browser-based top-down roguelite shooter where you battle waves of sentient fr
 
 ## 🎮 Gameplay
 
-Move around a dark arena and shoot at waves of fruit enemies that close in from all sides. Each kill drops XP — collect it to level up and choose powerful upgrades. Bosses appear at set milestones and drop a bonus loot reward on death.
-
-**Controls:**
+Fight across five arenas. Each has three waves and a boss, then the last stand: 90 seconds against all of them. Fruit drop vitamins; collect them to level up and bolt new parts onto your blender. Win, then stop there or carry on in endless mode.
 
 | Input | Action |
 |---|---|
-| `WASD` | Move |
-| `Hold Left Click` | Fire at cursor |
-| `Space` | Dash |
-| `Tab` | Pause |
+| `WASD` / arrow keys | Move |
+| Hold left click | Fire at the cursor |
+| `Space` | Dash. Dodging a shot at the last moment is a **perfect dodge** |
+| `E` / right click | Purée, once the dial is full |
+| `1`–`5`, `R` | Pick an upgrade, re-roll |
+| `Esc` / `Tab` | Pause |
 
 ---
 
 ## ✨ Features
 
+### 🗺️ 5 Arenas
+| Arena | Watch out for | Boss |
+|---|---|---|
+| The Orchard | Bouncy toadstools, fizz barrels | **Melon Monarch**: rolls, leaps and spits seeds |
+| The Countertop | Hobs that cycle on and off | **Citrus King**: acid, juice jets, a thrown crown |
+| The Deep Freeze | Slippery ice, falling icicles | **Berry Baron**: walls, cages and copies of himself |
+| Sun-Dried Dunes | Quicksand | **Prickle Pear Tyrant**: burrows, plants pods, calls sandstorms |
+| Dragon’s Cauldron | Lava and geysers | **Dragon Fruit Overlord**: the final ingredient |
+
+Every boss has three phases, and marks its big attacks on the floor first. Smash crates for power-ups; shoot fizz barrels when fruit crowd around them.
+
+### 🌀 Purée and perfect dodges
+Kills, damage and perfect dodges charge the Purée dial. Release it to pull everything in and blend it.
+
+### 🚦 Reading the screen
+Each colour means one thing: **red** is danger, **green** is vitamins and healing, **cyan** is your dash, **purple** is Purée and **gold** is a reward. Dash charges, Purée and power-up timers sit around the blender itself, and a red marker shows where a hit came from. You can turn these and the edge flashes off in Settings.
+
+### 🧪 7 Recipes
+Some upgrades work together. Own both ingredients and a bonus switches on, such as Citrus Burn + Freeze Dried = **Thermal Shock**. Upgrade cards tell you when one is close.
+
 ### 🔫 9 Weapons
-Each weapon has a unique feel and playstyle. Unlock them in the shop and swap mid-run as a Legendary upgrade.
+Unlock them in the shop, start with one, or swap mid-run with a Legendary upgrade.
 
 | Weapon | Description |
 |---|---|
-| Standard Blade | Balanced default weapon |
-| Pit Cannon | High damage, slow fire rate (Sniper) |
-| Seed Spitter | Rapid-fire, low damage (Minigun) |
-| Melon Mortar | Explosive AoE rockets |
-| Zest Laser | High-speed plasma bolts |
-| Rot Beam | Slow, heavy knockback |
-| Shotgun Seeds | 5-pellet wide-spread burst |
-| Laser Zest | Continuous beam weapon |
-| Boomerang Blade | Returns to you, hitting twice |
+| Standard Blade | Balanced and reliable |
+| Pit Cannon | Heavy pits that punch through 3 fruit |
+| Seed Spitter | Rapid fire, low damage |
+| Melon Mortar | Explodes over a wide area |
+| Zest Blaster | Fast, accurate citrus bolts |
+| Rot Beam | Slow, heavy globs that shove crowds |
+| Shotgun Seeds | Six pellets at close range |
+| Laser Zest | A continuous, instant beam |
+| Boomerang Blade | Cuts through everything, twice |
 
-### 🍊 26 Enemy Types
-Fruit enemies with distinct behaviors: chargers, swarmers, shooters, splitters, teleporters, reflectors, gravity pullers, mimics, shield bearers, and more — each introduced as you gain levels.
+### 🍊 26 Fruit, 4 Elite variants
+Chargers, splitters, teleporters, reflectors, mimics and more. Elites are Swift, Armoured, Volatile or Juicy, and drop extra vitamins. Fruit you've met are recorded in the Bestiary with a tip for beating them.
 
-### ⭐ Elite Enemies
-Any non-boss enemy has a 10% chance to spawn as an Elite — tougher variants with bonus HP that always drop extra loot on death.
+### 👥 Player profiles
+Up to 8 people can play in the same browser. Each profile has its own progress, daily challenge and settings, and can be erased or deleted without touching the others.
 
-### 👑 5 Bosses
-Randomised boss encounters with multi-phase attacks:
-- **Dragon Fruit Overlord** — the base boss
-- **Melon Monarch** — ground-slam AoE attacks
-- **Citrus King** — acid pools and spike volleys
-- **Berry Baron** — constricting walls and shadow clones
-- **Prickle Pear Tyrant** — fires cactus pods across the arena
+### 📊 Results screen
+See what defeated you, your loadout, and which parts of your build dealt the damage.
 
-### 🌋 Juicing Hour
-A 90-second final boss gauntlet triggered at late-game milestones. Bosses spawn every 15 seconds — survive the siege.
+### 🎭 Classes, blessings and curses
+Five classes, one blessing of three to choose from, and an optional curse for +25% Essence.
 
-### 🎭 Starting Classes
-Choose a class before each run to start with a stat specialisation:
+### 💎 Between runs
+Runs scale hard on purpose. Early ones end in the middle arenas and pay for the shop; beating the Juicing Hour and reaching endless is the goal once you've unlocked everything.
 
-| Class | Bonus |
-|---|---|
-| Juicer | Balanced — no modifiers |
-| Pit Sniper | +30% damage, −20% speed |
-| Seed Storm | +1 projectile, −15% damage |
-| Pulp Berserker | +50% speed, +30 max HP |
-| Zest Wizard | +20% fire rate, starts with Burn |
+- **Essence** from runs, achievements and the daily challenge buys permanent upgrades and weapons
+- **Prestige** once every permanent upgrade is maxed, for four exclusive upgrades
+- **Daily challenge** with the same rules for everyone that day
+- **47 achievements**, the last 10 runs, and lifetime totals
 
-### 🛡 Blessings & Curses
-At run start, choose one **Blessing** (free positive modifier) and receive one **Curse** (+25% Essence bonus):
+---
 
-**Blessings:** Fortified (+50 HP), Overcaffeinated (+speed/fire rate), Magnetic (2× pickup range), Lucky (2× Mythic chance), Head Start (begin at level 6), Iron Skin (−20% damage taken), Quick Hands (+1 reroll).
+## 🚀 Running the game
 
-**Curses:** Brittle (+25% damage taken), Slow Burn (−20% fire rate), Famine (no XP orbs from basic enemies), Ticking (combo decays 2× faster), Pursuit (+30% enemy speed), Fragile (−30 max HP), Myopic (−40% pickup range).
-
-### 🎲 Mid-Run Random Events
-Every 4 waves, a random event fires with two trade-off choices:
-- **Juicer Overheats** — Vent (pierce ↑, dmg ↓) or Push Through (dmg ↑, lose HP)
-- **Strange Seeds** — Heal or trigger Burn for +30 max HP
-- **Adrenaline Rush** — +25% move speed or +25% fire rate
-- **Cursed Fruit** — +100 max HP & −20% dmg, or +1 permanent upgrade choice
-- **Energy Surplus** — +10% crit chance or +0.5 HP regen/sec
-
-### ⬆️ Roguelite Upgrades
-On level-up, choose from **Common → Rare → Legendary → Mythic** upgrades:
-- Burn, Chill, Chain Lightning, Homing, Vampiric healing
-- Pierce, Bounce, Orbital shields, Critical hits
-- **Aura upgrades:** Citrus Aura (slow nearby enemies), Pulp Nova (8s burst AoE), Static Shell (contact retaliation), Fermentation Cloud (milestone slow pulse)
-- Stat boosts: damage, fire rate, speed, HP, XP, spread, projectile size
-
-### 💎 Meta-Progression (Essence)
-Earn **Essence** from kills, bosses, and achievements. Spend it in the persistent shop between runs:
-- Permanent stat upgrades (HP, damage, speed, fire rate, regen, pickup range, rerolls)
-- Unlock new starting weapons
-- Equip challenge mutators for bonus Essence rewards
-
-### 🏅 Prestige
-Once all Tier-1 permanent upgrades are maxed, **Prestige** — reset your shop upgrades for a Prestige Point. Prestige Points unlock exclusive upgrades:
-- **Pure Extract** — +10% all damage (×3)
-- **Vintage Reserve** — +25% essence gain per run (×3)
-- **Concentrate II** — start every run with 1 extra Rare choice
-- **Double Ferment** — doubles Fermentation milestone bonuses
-
-### 📅 Daily Challenge
-A fresh challenge is generated each day using a seeded RNG (date-based). Each challenge applies 2–3 mutators and rewards bonus Essence on completion. Real-time timestamps are recorded and validated to detect clock tampering.
-
-**Mutators include:** Glass Cannon, Turbo Mode, No Healing, Swarm, Goliath, Vampirism, Fragile, Limited Choice.
-
-### 🏆 43 Achievements
-Unlock achievements with in-game rewards ranging from 50 to 2000 Essence — including challenges like surviving 40 minutes, reaching an 8000 combo, completing 100 runs, prestiging 3 times, and defeating the Prickle Pear Tyrant without being hit by a cactus pod.
-
-### 📖 Bestiary (Compendium)
-Enemies are recorded in the Bestiary on first encounter — track stats and behaviors for every fruit you've faced.
-
-### 📊 Run History & Stats
-The last 10 runs are saved with full stats. Lifetime totals (kills, boss kills, elite kills, essence, runs) are tracked across all sessions.
-
-### ⚙️ Settings
-- Master Volume slider
-- Screen Shake toggle
-- Damage Numbers toggle
-- Auto-Fire toggle
-- Full progress reset
+- **Easiest:** open `fruit-shoot-standalone.html`. It holds the whole game, sounds included.
+- **Windows:** double-click `Play Game.bat` (needs Python).
+- **Anywhere:** run `python server.py`, then open `http://localhost:8000`.
 
 ---
 
@@ -132,48 +96,49 @@ The last 10 runs are saved with full stats. Lifetime totals (kills, boss kills, 
 
 ```
 Fruit Shoot/
-├── index.html           # Game shell and UI layout
-├── style.css            # All visual styling
-├── server.py            # Local dev server (Python)
-├── Play Game.bat        # One-click launcher
+├── index.html, style.css           # Page and styling
+├── fruit-shoot-standalone.html     # Built from everything below; don't edit by hand
+├── server.py, Play Game.bat        # Local server and launcher
+├── assets/sfx/                     # Sound effects
+├── tools/
+│   ├── build_standalone.py         # Rebuilds the standalone file
+│   ├── playtest.js                 # A bot that plays the game, for balance checks
+│   └── sfx/                        # The sound designs
 └── src/
-    ├── main.js          # Entry point
-    ├── engine.js        # Game loop, collision, rendering
-    ├── entities.js      # Player, Enemy, Boss, Projectile classes
-    ├── config.js        # Weapon, enemy, upgrade, class, blessing, curse, and event definitions
-    ├── audio.js         # Procedural WebAudio synthesizer
-    ├── ui.js            # All UI rendering and modals
-    ├── progression.js   # Meta-progression, shop, prestige, essence
-    ├── achievements.js  # Achievement definitions and checks
-    ├── challenges.js    # Daily challenge system
-    ├── state.js         # Shared game state
-    └── settings.js      # Persistent settings
+    ├── main.js          # Input and start-up
+    ├── engine.js        # Fixed-step loop and rendering
+    ├── state.js         # Shared state, arena and camera
+    ├── config.js        # Weapons, fruit, stages, upgrades, recipes, events
+    ├── director.js      # Waves, spawning, bosses, the Juicing Hour
+    ├── player.js, enemies.js, bosses.js
+    ├── combat.js        # Shots, hits, area damage
+    ├── world.js         # Arenas, obstacles, hazards
+    ├── pickups.js       # Vitamins and power-ups
+    ├── fx.js, sprites.js, icons.js
+    ├── audio.js, music.js
+    ├── ui.js            # HUD and menus
+    └── progression.js, achievements.js, challenges.js, settings.js, profiles.js
 ```
 
----
+**After changing the game,** rebuild the standalone file:
 
-## 🚀 Running Locally
-
-**Option A — Batch file (Windows):**
-```
-Double-click "Play Game.bat"
-```
-
-**Option B — Python server:**
 ```bash
-python server.py
+python tools/build_standalone.py
 ```
-Then open `http://localhost:8000` in your browser.
 
-> A local server is required because the game uses ES modules (`import`/`export`).
+**To check balance,** open the game through the server and run this in the browser console. Your save is put back afterwards.
+
+```js
+const { playtest } = await import('/tools/playtest.js');
+await playtest({ runs: 5, weapon: 'sniper', perm: 'max' }); // a fully upgraded save
+```
 
 ---
 
 ## 🛠️ Tech Stack
 
-- **Vanilla HTML/CSS/JavaScript** — no frameworks or build tools
-- **Canvas 2D API** — all rendering done on a `<canvas>` element
-- **Web Audio API** — all sound effects procedurally synthesized at runtime (no audio files)
-- **ES Modules** — modular source split across `src/`
-- **localStorage** — save data for progression, achievements, and daily challenges
-- **Google Fonts** — [Fredoka](https://fonts.google.com/specimen/Fredoka) for the tropical UI aesthetic
+- **Vanilla HTML/CSS/JavaScript**, ES modules, no frameworks
+- **Canvas 2D** for the game, drawn entirely in code
+- **Web Audio** for playback and the generated music. The sound effects are synthesized ahead of time from `tools/sfx/build_sfx.py`
+- **localStorage** for saves
+- **Google Fonts**: [Fredoka](https://fonts.google.com/specimen/Fredoka)

@@ -1,13 +1,18 @@
 /* src/settings.js */
 // PHASE 3: Settings management with localStorage persistence
 
+import { Profiles } from './profiles.js';
+
 export const Settings = {
     defaults: {
         screenShake: true,
         damageNumbers: true,
         autoFire: false,
+        cameraLead: true,
+        playerGauges: true,
+        screenFlashes: true,
         masterVolume: 0.7,
-        sfxVolume: 0.7,
+        sfxVolume: 0.8,
         musicVolume: 0.5
     },
 
@@ -15,7 +20,7 @@ export const Settings = {
 
     init() {
         // Load settings from localStorage or use defaults
-        const saved = localStorage.getItem('fruitshoot_settings');
+        const saved = localStorage.getItem(Profiles.key('settings'));
         if (saved) {
             try {
                 this.current = { ...this.defaults, ...JSON.parse(saved) };
@@ -29,7 +34,7 @@ export const Settings = {
     },
 
     save() {
-        localStorage.setItem('fruitshoot_settings', JSON.stringify(this.current));
+        localStorage.setItem(Profiles.key('settings'), JSON.stringify(this.current));
     },
 
     get(key) {

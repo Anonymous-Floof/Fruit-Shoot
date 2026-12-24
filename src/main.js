@@ -1,117 +1,51 @@
+/* src/main.js — input and start-up */
 import { GameState } from './state.js';
-import { initGame } from './engine.js';
+import { startLoop } from './engine.js';
 import { UIManager } from './ui.js';
 import { AudioEngine } from './audio.js';
 
-// Input Listeners
-window.addEventListener('keydown', e => {
-    if (e.key === 'Tab') { e.preventDefault(); UIManager.togglePause(); }
-    // PHASE 2: Handle spacebar for dash
-    else if (e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); GameState.keys.space = true; }
-    else if (GameState.keys.hasOwnProperty(e.key.toLowerCase())) GameState.keys[e.key.toLowerCase()] = true;
+const KEYS = { KeyW: 'w', ArrowUp: 'w', KeyA: 'a', ArrowLeft: 'a', KeyS: 's', ArrowDown: 's', KeyD: 'd', ArrowRight: 'd', Space: 'space' };
+// A tap can start and end between two frames, so a release only lands once the game has seen the press
+function press(id, set) { GameState.releases.delete(id); set(true); }
+function release(id, set) { if (playing()) GameState.releases.set(id, set); else set(false); }
+const setKey = (k) => (v) => { GameState.keys[k] = v; };
+const setFire = (v) => { GameState.mouse.down = v; };
+const playing = () => GameState.gameActive && !GameState.paused;
+
+window.addEventListener('keydown', (e) => {
+    AudioEngine.resume();
+    if (GameState.gameActive && (e.code === 'Tab' || e.code === 'Escape' || e.code === 'KeyP')) { e.preventDefault(); if (!e.repeat) UIManager.togglePause(); return; }
+    if (e.repeat && playing()) { e.preventDefault(); return; }
+    if (UIManager.modalKey(e.key.toLowerCase())) { e.preventDefault(); return; }
+    // Movement also registers while choosing an upgrade, so you're already moving when it closes
+    if (!playing()) { if (GameState.gameActive && KEYS[e.code] && e.code !== 'Space') press(e.code, setKey(KEYS[e.code])); return; }
+    if (KEYS[e.code]) { e.preventDefault(); press(e.code, setKey(KEYS[e.code])); }
+    if (e.code === 'KeyE' || e.code === 'KeyQ') GameState.player.activateUlt();
+});
+window.addEventListener('keyup', (e) => { if (KEYS[e.code]) release(e.code, setKey(KEYS[e.code])); });
+
+const canvasEl = document.getElementById('canvas');
+const track = (e) => { GameState.mouse.sx = e.clientX; GameState.mouse.sy = e.clientY; };
+window.addEventListener('pointermove', track);
+window.addEventListener('pointerdown', (e) => {
+    AudioEngine.resume(); track(e);
+    if (e.target !== canvasEl) return;
+    if (e.button === 0) press('fire', setFire);
+    if (e.button === 2 && playing()) GameState.player.activateUlt();
+});
+window.addEventListener('pointerup', (e) => { if (e.button === 0) release('fire', setFire); });
+window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Losing focus: release every key, and pause rather than let the player die unseen
+window.addEventListener('blur', () => {
+    for (const k in GameState.keys) GameState.keys[k] = false;
+    GameState.mouse.down = false;
+    if (playing()) UIManager.togglePause();
+});
+document.addEventListener('visibilitychange', () => {
+    if (!AudioEngine.ctx) return;
+    if (document.hidden) AudioEngine.ctx.suspend(); else AudioEngine.ctx.resume();
 });
 
-window.addEventListener('keyup', e => {
-    // PHASE 2: Handle spacebar for dash
-    if (e.code === 'Space' || e.key === ' ' || e.key === 'Spacebar') GameState.keys.space = false;
-    else if (GameState.keys.hasOwnProperty(e.key.toLowerCase())) GameState.keys[e.key.toLowerCase()] = false;
-});
-
-window.addEventListener('mousedown', () => { GameState.mouse.down = true; AudioEngine.resume(); });
-window.addEventListener('mouseup', () => GameState.mouse.down = false);
-window.addEventListener('mousemove', e => {
-    const rect = document.querySelector('canvas').getBoundingClientRect();
-    GameState.mouse.x = e.clientX - rect.left;
-    GameState.mouse.y = e.clientY - rect.top;
-});
-
-// --- ADDED: Disable Context Menu (Right Click) ---
-window.addEventListener('contextmenu', e => e.preventDefault());
-// -------------------------------------------------
-
-// UI Buttons — route through class selection → modifiers → game
-document.getElementById('startBtn').addEventListener('click', () => {
-    UIManager.showClassSelect(() => {
-        UIManager.showRunModifiers(() => {
-            AudioEngine.resume();
-            initGame();
-        });
-    });
-});
-document.getElementById('resumeBtn').addEventListener('click', () => UIManager.togglePause());
-
-// Main Menu Navigation
-document.getElementById('menuAchievementsBtn').addEventListener('click', () => UIManager.showMainMenuAchievements());
-document.getElementById('menuSettingsBtn').addEventListener('click', () => UIManager.showMainMenuSettings());
-document.getElementById('backFromAchievementsBtn').addEventListener('click', () => UIManager.showMainMenuButtons());
-document.getElementById('backFromSettingsBtn').addEventListener('click', () => UIManager.showMainMenuButtons());
-
-// Daily Challenge Navigation
-document.getElementById('dailyChallengeBtn').addEventListener('click', () => UIManager.showDailyChallenge());
-document.getElementById('backFromDailyBtn').addEventListener('click', () => UIManager.showMainMenuButtons());
-document.getElementById('startDailyBtn').addEventListener('click', () => {
-    import('./engine.js').then(({ initDailyGame }) => initDailyGame());
-});
-
-// Shop Navigation
-document.getElementById('menuShopBtn').addEventListener('click', () => UIManager.showShop());
-document.getElementById('backFromShopBtn').addEventListener('click', () => UIManager.showMainMenuButtons());
-
-// Run History Navigation
-document.getElementById('menuRunHistoryBtn').addEventListener('click', () => UIManager.showRunHistory());
-document.getElementById('backFromRunHistoryBtn').addEventListener('click', () => UIManager.showMainMenuButtons());
-
-// Bestiary Navigation
-document.getElementById('menuCompendiumBtn').addEventListener('click', () => UIManager.showCompendium());
-document.getElementById('backFromCompendiumBtn').addEventListener('click', () => UIManager.showMainMenuButtons());
-
-// Reset Progress
-document.getElementById('resetProgressBtn').addEventListener('click', () => {
-    if (confirm('Are you truly sure? This will wipe all your hard-earned stats and achievements!')) {
-        import('./progression.js').then(({ Progression }) => {
-            Progression.reset();
-            alert('Progress wiped. Refreshing...');
-            location.reload();
-        });
-    }
-});
-
-// PHASE 3: Settings Controls
-import('./settings.js').then(({ Settings }) => {
-    // Load settings and set initial UI state
-    const settingScreenShake = document.getElementById('settingScreenShake');
-    const settingDamageNumbers = document.getElementById('settingDamageNumbers');
-    const settingAutoFire = document.getElementById('settingAutoFire');
-    const settingMasterVolume = document.getElementById('settingMasterVolume');
-
-    // Set initial values from saved settings
-    if (settingScreenShake) settingScreenShake.checked = Settings.get('screenShake');
-    if (settingDamageNumbers) settingDamageNumbers.checked = Settings.get('damageNumbers');
-    if (settingAutoFire) settingAutoFire.checked = Settings.get('autoFire');
-    if (settingMasterVolume) settingMasterVolume.value = Settings.get('masterVolume') * 100;
-
-    // Add change listeners
-    if (settingScreenShake) {
-        settingScreenShake.addEventListener('change', (e) => {
-            Settings.set('screenShake', e.target.checked);
-        });
-    }
-    if (settingDamageNumbers) {
-        settingDamageNumbers.addEventListener('change', (e) => {
-            Settings.set('damageNumbers', e.target.checked);
-        });
-    }
-    if (settingAutoFire) {
-        settingAutoFire.addEventListener('change', (e) => {
-            Settings.set('autoFire', e.target.checked);
-        });
-    }
-    if (settingMasterVolume) {
-        settingMasterVolume.addEventListener('input', (e) => {
-            Settings.set('masterVolume', e.target.value / 100);
-        });
-    }
-});
-
-// Initial HUD state
-UIManager.updateHud();
+UIManager.init();
+startLoop();

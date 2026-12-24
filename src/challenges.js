@@ -1,6 +1,7 @@
 /* src/challenges.js */
 // PHASE 3: Daily Challenge System with seeded random generation
 
+import { Profiles } from './profiles.js';
 import { GameState } from './state.js';
 
 // Simple seeded random number generator (LCG algorithm)
@@ -33,13 +34,13 @@ function getTodaySeed() {
 // Available mutators for daily challenges
 const MUTATORS = [
     { id: 'glass_cannon', name: 'Glass Cannon', desc: '+100% Damage, -50% Max HP' },
-    { id: 'turbo', name: 'Turbo Mode', desc: 'Everything moves 50% faster' },
-    { id: 'no_heal', name: 'No Healing', desc: 'Wave completion doesn\'t heal' },
+    { id: 'turbo', name: 'Turbo Mode', desc: 'Fruit move 40% faster and bosses 25% faster' },
+    { id: 'no_heal', name: 'No Healing', desc: 'Clearing waves and arenas doesn’t heal' },
     { id: 'fragile', name: 'Fragile', desc: 'No evasion or armor upgrades' },
     { id: 'limited_upgrades', name: 'Limited Choice', desc: 'Only 2 upgrade choices per level' },
-    { id: 'vampirism', name: 'Vampirism', desc: '-75% Max HP. Dealing damage heals you' },
+    { id: 'vampirism', name: 'Vampirism', desc: '−60% max HP. Dealing damage heals you' },
     { id: 'goliath', name: 'Goliath', desc: 'Enemies have +100% HP but move 25% slower' },
-    { id: 'swarm', name: 'Swarm', desc: 'Double max enemies and spawn rate, but they have 50% HP' }
+    { id: 'swarm', name: 'Swarm', desc: 'Far more fruit, each with half the HP' }
 ];
 
 export const DailyChallengeManager = {
@@ -86,14 +87,15 @@ export const DailyChallengeManager = {
     // Detect date manipulation (backwards OR forwards clock changes)
     isClockTampered(data) {
         const TOLERANCE = 2 * 60 * 1000;          // 2-minute grace for minor clock drift
-        const MIN_INTERVAL = 13 * 60 * 60 * 1000; // 13 hours minimum between rewards
+        const MIN_INTERVAL = 5 * 60 * 60 * 1000; // real hours between two days' rewards
         const now = Date.now();
         const startTs = data.lastStartTimestamp || 0;
         const completedTs = data.lastPlayedTimestamp || 0;
         // Backwards: clock was rolled back (compare against last run start)
         if (startTs !== 0 && now < startTs - TOLERANCE) return true;
         // Forwards: not enough real time has elapsed since last completion
-        if (completedTs !== 0 && now - completedTs < MIN_INTERVAL) return true;
+        // (a second run on the same day isn't tampering, it just isn't paid again)
+        if (completedTs !== 0 && data.lastCompletedDate !== getTodaySeed() && now - completedTs < MIN_INTERVAL) return true;
         return false;
     },
 
@@ -128,24 +130,22 @@ export const DailyChallengeManager = {
         // Deny reward if clock was tampered
         if (this.isClockTampered(data)) return false;
 
-        data.lastPlayedTimestamp = Date.now();
-
-        // Update if first completion or new high score
-        if (data.lastCompletedDate !== todaySeed || score > data.bestScore) {
+        // Only the first completion of the day pays; later runs can still raise the best score
+        const first = data.lastCompletedDate !== todaySeed;
+        if (first) {
             data.lastCompletedDate = todaySeed;
-            data.bestScore = score;
-            data.completionCount++;
-            this.saveDailyChallengeData(data);
-            return true; // New completion
+            data.lastPlayedTimestamp = Date.now();
+            data.completionCount = (data.completionCount || 0) + 1;
+            data.bestScore = 0;
         }
-
+        data.bestScore = Math.max(data.bestScore || 0, score);
         this.saveDailyChallengeData(data);
-        return false; // Already completed with better score
+        return first;
     },
 
     // Load daily challenge data from localStorage
     loadDailyChallengeData() {
-        const saved = localStorage.getItem('fruitshoot_daily_challenges');
+        const saved = localStorage.getItem(Profiles.key('daily'));
         if (saved) {
             try {
                 return JSON.parse(saved);
@@ -164,12 +164,12 @@ export const DailyChallengeManager = {
 
     // Save daily challenge data
     saveDailyChallengeData(data) {
-        localStorage.setItem('fruitshoot_daily_challenges', JSON.stringify(data));
+        localStorage.setItem(Profiles.key('daily'), JSON.stringify(data));
     },
 
     // Apply challenge mutators to game state
     applyChallengeMutators(player) {
-        if (!this.currentChallenge) return;
+        this.getTodaysChallenge();
 
         const mutatorEffects = {};
 
@@ -177,7 +177,7 @@ export const DailyChallengeManager = {
             switch (mutator.id) {
                 case 'glass_cannon':
                     player.dmgMult *= 2;
-                    player.maxHp = Math.floor(player.maxHp * 0.5);
+                    player.maxHp = Math.max(45, Math.floor(player.maxHp * 0.5));
                     player.hp = player.maxHp;
                     mutatorEffects.glassCannon = true;
                     break;
@@ -194,7 +194,7 @@ export const DailyChallengeManager = {
                     mutatorEffects.limitedUpgrades = true;
                     break;
                 case 'vampirism':
-                    player.maxHp = Math.floor(player.maxHp * 0.25);
+                    player.maxHp = Math.max(45, Math.floor(player.maxHp * 0.4));
                     player.hp = player.maxHp;
                     player.hasVampiric = true;
                     mutatorEffects.vampirism = true;

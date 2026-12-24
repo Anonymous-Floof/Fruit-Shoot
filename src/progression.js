@@ -1,46 +1,42 @@
 /* src/progression.js - Meta-Progression System */
 
-const STORAGE_KEY = 'fruitShoot_progression';
+import { Profiles } from './profiles.js';
 
 // Permanent upgrades purchasable with Essence
 export const PERMANENT_UPGRADES = [
-    { id: 'hp_1', name: 'Reinforced Frame I', desc: '+10 Max HP', cost: 100, maxLevel: 5, apply: (p) => p.maxHp += 10 },
-    { id: 'hp_2', name: 'Reinforced Frame II', desc: '+25 Max HP', cost: 500, requires: 'hp_1', maxLevel: 3, apply: (p) => p.maxHp += 25 },
-    { id: 'dmg_1', name: 'Sharp Blades I', desc: '+5% Damage', cost: 150, maxLevel: 5, apply: (p) => p.dmgMult += 0.05 },
-    { id: 'dmg_2', name: 'Sharp Blades II', desc: '+10% Damage', cost: 750, requires: 'dmg_1', maxLevel: 3, apply: (p) => p.dmgMult += 0.10 },
-    { id: 'speed_1', name: 'Turbo Motor I', desc: '+5% Move Speed', cost: 120, maxLevel: 5, apply: (p) => p.speedMult += 0.05 },
-    { id: 'fire_1', name: 'Overclock I', desc: '+5% Fire Rate', cost: 200, maxLevel: 5, apply: (p) => p.fireRateMult += 0.05 },
-    { id: 'regen_1', name: 'Self-Repair I', desc: '+0.5 HP Regen/s', cost: 300, maxLevel: 3, apply: (p) => p.regen += 0.5 },
-    { id: 'magnet_1', name: 'Magnetic Jar I', desc: '+15% Pickup Range', cost: 100, maxLevel: 3, apply: (p) => p.rangeMult += 0.15 },
-    { id: 'reroll_1', name: 'Lucky Dice', desc: '+1 Starting Reroll', cost: 250, maxLevel: 3, apply: (p) => p.rerolls += 1 },
-    { id: 'choice_1', name: 'Wider Selection', desc: '+1 Upgrade Choice', cost: 800, maxLevel: 2, apply: (p) => p.upgradeChoices += 1 },
+    { id: 'hp_1', name: 'Reinforced Frame I', desc: '+10 max HP', cost: 60, maxLevel: 5, icon: 'heart', apply: (p) => { p.maxHp += 10; } },
+    { id: 'hp_2', name: 'Reinforced Frame II', desc: '+25 max HP', cost: 300, requires: 'hp_1', maxLevel: 3, icon: 'heart', apply: (p) => { p.maxHp += 25; } },
+    { id: 'dmg_1', name: 'Sharp Blades I', desc: '+8% damage', cost: 90, maxLevel: 5, icon: 'blade', apply: (p) => p.dmgMult += 0.08 },
+    { id: 'dmg_2', name: 'Sharp Blades II', desc: '+20% damage', cost: 400, requires: 'dmg_1', maxLevel: 3, icon: 'blade', apply: (p) => p.dmgMult += 0.20 },
+    { id: 'speed_1', name: 'Turbo Motor I', desc: '+3% move speed', cost: 75, maxLevel: 5, icon: 'speed', apply: (p) => p.speedMult += 0.03 },
+    { id: 'fire_1', name: 'Overclock I', desc: '+6% fire rate', cost: 110, maxLevel: 5, icon: 'motor', apply: (p) => p.fireRateMult += 0.06 },
+    { id: 'regen_1', name: 'Self-Repair I', desc: '+0.3 HP per second', cost: 180, maxLevel: 3, icon: 'drop', apply: (p) => p.regen += 0.3 },
+    { id: 'armor_1', name: 'Tempered Glass', desc: '−5% damage taken', cost: 150, maxLevel: 5, icon: 'shield', apply: (p) => { p.armorMult -= 0.05; } },
+    { id: 'growth_1', name: 'Vitamin Press', desc: '+6% vitamins', cost: 130, maxLevel: 5, icon: 'orb', apply: (p) => { p.xpMult += 0.06; } },
+    { id: 'magnet_1', name: 'Magnetic Jar I', desc: '+15% pickup range', cost: 60, maxLevel: 3, icon: 'magnet', apply: (p) => p.rangeMult += 0.15 },
+    { id: 'reroll_1', name: 'Lucky Dice', desc: '+1 starting re-roll', cost: 120, maxLevel: 3, icon: 'dice', apply: (p) => p.rerolls += 1 },
+    { id: 'choice_1', name: 'Wider Selection', desc: '+1 upgrade choice', cost: 700, maxLevel: 1, icon: 'star', apply: (p) => p.upgradeChoices += 1 },
 ];
 
 // Unlockable starting weapons
 export const UNLOCKABLE_WEAPONS = [
     { id: 'default', name: 'Standard Blade', cost: 0, unlocked: true },
-    { id: 'sniper', name: 'Pit Cannon', cost: 500, unlocked: false },
-    { id: 'minigun', name: 'Seed Spitter', cost: 500, unlocked: false },
-    { id: 'rocket', name: 'Melon Mortar', cost: 750, unlocked: false },
-    { id: 'plasma', name: 'Zest Laser', cost: 600, unlocked: false },
-    { id: 'void', name: 'Rot Beam', cost: 1000, unlocked: false },
-];
-
-// Challenge mutators for bonus rewards
-export const MUTATORS = [
-    { id: 'glass_cannon', name: 'Glass Cannon', desc: '50 Max HP, +100% Damage', essenceBonus: 1.5, apply: (p) => { p.maxHp = 50; p.hp = 50; p.dmgMult *= 2; } },
-    { id: 'no_evasion', name: 'Exposed', desc: 'Cannot gain Evasion', essenceBonus: 1.25, effect: 'noEvasion' },
-    { id: 'turbo', name: 'Turbo Mode', desc: 'Everything 50% faster', essenceBonus: 1.5, effect: 'turbo' },
-    { id: 'minimalist', name: 'Minimalist', desc: 'Only 2 upgrade choices', essenceBonus: 1.3, apply: (p) => { p.upgradeChoices = 2; } },
-    { id: 'drought', name: 'Drought', desc: 'No healing upgrades appear', essenceBonus: 1.2, effect: 'noHeal' },
+    { id: 'sniper', name: 'Pit Cannon', cost: 350, unlocked: false },
+    { id: 'minigun', name: 'Seed Spitter', cost: 350, unlocked: false },
+    { id: 'rocket', name: 'Melon Mortar', cost: 600, unlocked: false },
+    { id: 'plasma', name: 'Zest Blaster', cost: 500, unlocked: false },
+    { id: 'void', name: 'Rot Beam', cost: 700, unlocked: false },
+    { id: 'shotgun', name: 'Shotgun Seeds', cost: 400, unlocked: false },
+    { id: 'laser', name: 'Laser Zest', cost: 800, unlocked: false },
+    { id: 'boomerang', name: 'Boomerang Blade', cost: 650, unlocked: false },
 ];
 
 // Prestige upgrades (unlocked after first prestige)
 export const PRESTIGE_UPGRADES = [
-    { id: 'pure_extract', name: 'Pure Extract I', desc: '+10% all damage', cost: 1, prestige: 1, maxLevel: 3, apply: (p) => p.dmgMult += 0.10 },
-    { id: 'vintage_reserve', name: 'Vintage Reserve', desc: '+25% essence gain per run', cost: 1, prestige: 1, maxLevel: 3, apply: () => {} }, // Applied in calculateEssenceReward
-    { id: 'concentrate_ii', name: 'Concentrate II', desc: 'Start every run with 1 extra Rare upgrade choice', cost: 2, prestige: 2, maxLevel: 1, apply: (p) => p.rerolls += 2 },
-    { id: 'double_ferment', name: 'Double Ferment', desc: 'Fermentation milestone bonus doubled', cost: 1, prestige: 1, maxLevel: 1, apply: () => {} }, // Applied by engine when ferment fires
+    { id: 'pure_extract', name: 'Pure Extract', desc: '+10% all damage', icon: 'drop', cost: 1, prestige: 1, maxLevel: 3, apply: (p) => p.dmgMult += 0.10 },
+    { id: 'vintage_reserve', name: 'Vintage Reserve', desc: '+25% Essence from every run', icon: 'essence', cost: 1, prestige: 1, maxLevel: 3, apply: () => {} }, // Applied in calculateEssenceReward
+    { id: 'concentrate_ii', name: 'Concentrate II', desc: 'Start every run with a free Rare or better upgrade', icon: 'star', cost: 2, prestige: 2, maxLevel: 1, apply: (p) => { p.rarePicks += 1; } },
+    { id: 'double_ferment', name: 'Double Ferment', desc: 'Fermentation gives twice the damage', icon: 'bottle', cost: 1, prestige: 1, maxLevel: 1, apply: (p) => { p.fermentRate = 2; } },
 ];
 
 // Default progression state
@@ -58,7 +54,6 @@ const DEFAULT_PROGRESSION = {
     permanentUpgrades: {}, // { upgradeId: level }
     unlockedWeapons: ['default'],
     selectedWeapon: 'default',
-    selectedMutators: [],
     achievements: {}, // { achievementId: { unlockedAt: timestamp } }
     selectedClass: 'juicer',
     runHistory: [], // last 10 runs
@@ -66,7 +61,10 @@ const DEFAULT_PROGRESSION = {
     prestigeUpgrades: {}, // { upgradeId: level }
     enemyEncounters: {}, // { enemyId: true } — first-seen tracking
     enemyKills: {}, // { enemyId: count }
+    essenceSpent: 0,
 };
+// Nested objects must never be shared with the defaults, or a reset would keep old progress
+const freshProgression = () => JSON.parse(JSON.stringify(DEFAULT_PROGRESSION));
 
 class ProgressionManager {
     constructor() {
@@ -75,23 +73,23 @@ class ProgressionManager {
 
     load() {
         try {
-            const saved = localStorage.getItem(STORAGE_KEY);
+            const saved = localStorage.getItem(Profiles.key('progress'));
             if (saved) {
                 const parsed = JSON.parse(saved);
                 // Merge with defaults to handle new fields
                 // Ensure achievements is an object (migration fix if it was array)
                 if (Array.isArray(parsed.achievements)) parsed.achievements = {};
-                return { ...DEFAULT_PROGRESSION, ...parsed };
+                return { ...freshProgression(), ...parsed };
             }
         } catch (e) {
             console.warn('Failed to load progression:', e);
         }
-        return { ...DEFAULT_PROGRESSION };
+        return freshProgression();
     }
 
     save() {
         try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+            localStorage.setItem(Profiles.key('progress'), JSON.stringify(this.data));
         } catch (e) {
             console.warn('Failed to save progression:', e);
         }
@@ -139,40 +137,13 @@ class ProgressionManager {
             }
         }
 
-        // Set starting weapon
-        if (this.data.selectedWeapon !== 'default') {
-            player.currentWeapon = this.data.selectedWeapon;
-            const wpn = UNLOCKABLE_WEAPONS.find(w => w.id === this.data.selectedWeapon);
-            if (wpn) player.weaponName = wpn.name;
-        }
-
-        // Apply mutators
-        for (const mutId of this.data.selectedMutators) {
-            const mutator = MUTATORS.find(m => m.id === mutId);
-            if (mutator && mutator.apply) {
-                mutator.apply(player);
-            }
-        }
-        // Class bonuses are applied by engine.js after this call to avoid circular deps
     }
 
-    // Calculate Essence reward for a run
-    calculateEssenceReward(score, level, bossKills) {
-        let base = Math.floor(score / 100) + (level * 10) + (bossKills * 50);
-
-        // Apply mutator bonuses
-        for (const mutId of this.data.selectedMutators) {
-            const mutator = MUTATORS.find(m => m.id === mutId);
-            if (mutator) {
-                base = Math.floor(base * mutator.essenceBonus);
-            }
-        }
-
-        // Vintage Reserve prestige upgrade: +25% per level
-        const vintageLevel = this.data.prestigeUpgrades?.vintage_reserve || 0;
-        if (vintageLevel > 0) base = Math.floor(base * (1 + vintageLevel * 0.25));
-
-        return base;
+    /** Essence for a finished run. A curse adds 25%, Vintage Reserve 25% a level. */
+    essenceForRun({ level, wave, bossKills, eliteKills, cursed, victory }) {
+        const base = level * 3 + wave * 10 + bossKills * 30 + eliteKills + (victory ? 150 : 0);
+        const vintage = this.data.prestigeUpgrades?.vintage_reserve || 0;
+        return Math.floor(base * (cursed ? 1.25 : 1) * (1 + vintage * 0.25));
     }
 
     // Check if all tier-1 permanent upgrades are maxed (prestige eligibility)
@@ -203,6 +174,7 @@ class ProgressionManager {
         const cost = upgrade.cost * (currentLevel + 1) * 200; // In essence
         if (this.data.essence < cost) return false;
         this.data.essence -= cost;
+        this.data.essenceSpent = (this.data.essenceSpent || 0) + cost;
         this.data.prestigeUpgrades[upgradeId] = currentLevel + 1;
         this.save();
         return true;
@@ -219,9 +191,11 @@ class ProgressionManager {
         }
     }
 
-    // End a run — no essence is awarded for regular runs (achievements & daily challenges only)
+    // End a run: record it and pay out its Essence
     endRun(score, level, kills, bossKills, combo, playtime, extraData = {}) {
-        const essence = 0; // Essence earned per run removed; kept for run history display
+        const essence = this.essenceForRun({ level, wave: extraData.wave || 0, bossKills, eliteKills: extraData.eliteKills || 0, cursed: !!extraData.curseId, victory: !!extraData.victory });
+        this.data.essence += essence;
+        this.data.totalEssence += essence;
 
         this.data.totalRuns++;
         this.data.totalKills += kills;
@@ -263,6 +237,7 @@ class ProgressionManager {
             blessingId: extraData.blessingId || null,
             damageDealt: extraData.damageDealt || 0,
             damageTaken: extraData.damageTaken || 0,
+            victory: !!extraData.victory,
         };
         if (!this.data.runHistory) this.data.runHistory = [];
         this.data.runHistory.unshift(runRecord);
@@ -290,6 +265,7 @@ class ProgressionManager {
         if (this.data.essence < cost) return false;
 
         this.data.essence -= cost;
+        this.data.essenceSpent = (this.data.essenceSpent || 0) + cost;
         this.data.permanentUpgrades[upgradeId] = currentLevel + 1;
         this.save();
         return true;
@@ -302,6 +278,7 @@ class ProgressionManager {
         if (this.data.essence < weapon.cost) return false;
 
         this.data.essence -= weapon.cost;
+        this.data.essenceSpent = (this.data.essenceSpent || 0) + weapon.cost;
         this.data.unlockedWeapons.push(weaponId);
         this.save();
         return true;
@@ -315,17 +292,6 @@ class ProgressionManager {
         return true;
     }
 
-    // Toggle a mutator
-    toggleMutator(mutatorId) {
-        const idx = this.data.selectedMutators.indexOf(mutatorId);
-        if (idx >= 0) {
-            this.data.selectedMutators.splice(idx, 1);
-        } else {
-            this.data.selectedMutators.push(mutatorId);
-        }
-        this.save();
-    }
-
     // Get upgrade cost for next level
     getUpgradeCost(upgradeId) {
         const upgrade = PERMANENT_UPGRADES.find(u => u.id === upgradeId);
@@ -335,17 +301,9 @@ class ProgressionManager {
         return upgrade.cost * (currentLevel + 1);
     }
 
-    // Check if mutator effect is active
-    hasMutatorEffect(effect) {
-        return this.data.selectedMutators.some(id => {
-            const mut = MUTATORS.find(m => m.id === id);
-            return mut && mut.effect === effect;
-        });
-    }
-
     // Reset all progression (for testing)
     reset() {
-        this.data = { ...DEFAULT_PROGRESSION };
+        this.data = freshProgression();
         this.save();
     }
 }
