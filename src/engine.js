@@ -1,6 +1,7 @@
 /* src/engine.js — the loop: fixed 60 Hz simulation, one render per frame */
 import { newSeed } from './rng.js';
 import { Cursor } from './cursor.js';
+import { remember, between } from './smooth.js';
 import { GameState, WORLD, VIEW, c, canvas, centerCamera } from './state.js';
 import { CLASSES, WEAPON_TYPES, PICKUPS } from './config.js';
 import { Player } from './player.js';
@@ -74,19 +75,24 @@ function frame(now) {
     lastFrame = now;
     if (!GameState.player || !World.floor) return;
     if (GameState.gameActive && !GameState.paused) {
-        if (GameState.introHold > 0) { GameState.introHold -= elapsed; render(); return; } // the action waits for the boss's entrance
+        if (GameState.introHold > 0) { GameState.introHold -= elapsed; renderSmooth(); return; } // the action waits for the boss's entrance
         let speed = 1;
-        if (GameState.slowMotion.timer > 0) { speed = GameState.slowMotion.multiplier; GameState.slowMotion.timer -= elapsed; }
+        if (GameState.slowMotion.timer > 0) {
+            const s = GameState.slowMotion;
+            speed = s.multiplier + (1 - s.multiplier) * Math.max(0, 1 - s.timer / 140); // eases back up to full speed
+            s.timer -= elapsed;
+        }
         acc += elapsed * speed;
         let n = 0;
-        while (acc >= STEP && n < MAX_STEPS && GameState.gameActive && !GameState.paused) { step(STEP); acc -= STEP; n++; }
+        while (acc >= STEP && n < MAX_STEPS && GameState.gameActive && !GameState.paused) { remember(); step(STEP); acc -= STEP; n++; }
         if (n && GameState.releases.size) { for (const set of GameState.releases.values()) set(false); GameState.releases.clear(); }
-        if (n === MAX_STEPS) acc = 0;
+        if (n === MAX_STEPS) acc %= STEP;
         hudTimer += elapsed;
         if (hudTimer > 80) { hudTimer = 0; UIManager.updateHud(); }
-    } else if (!GameState.gameActive) FX.update(elapsed);
-    render();
+    } else if (!GameState.gameActive) { FX.update(elapsed); render(); return; }
+    renderSmooth();
 }
+const renderSmooth = () => between(Math.min(1, acc / STEP), render);
 
 // ─── Simulation ─────────────────────────────────────────────────────────────
 export function step(dt) {
@@ -141,7 +147,7 @@ export function runAchievementCheck() {
 }
 
 // ─── Render ─────────────────────────────────────────────────────────────────
-export function render() {
+export function render(dx = 0, dy = 0) { // dx, dy: how far the player is drawn from where they are
     const p = GameState.player, shake = GameState.screenShake;
     let sx = 0, sy = 0;
     if (shake.intensity > 0 && Settings.get('screenShake') && !GameState.paused) { sx = (Math.random() - 0.5) * shake.intensity; sy = (Math.random() - 0.5) * shake.intensity; }
@@ -163,7 +169,7 @@ export function render() {
     if (GameState.activeBoss) GameState.activeBoss.draw();
     drawBeams();
     drawProjectiles();
-    drawLaser();
+    drawLaser(dx, dy);
     FX.drawParticles();
     FX.drawTexts(true); // damage numbers
     // From here up: what keeps you alive, never covered by effects
@@ -179,12 +185,12 @@ export function render() {
     Cursor.draw();
 }
 
-function drawLaser() {
+function drawLaser(dx, dy) {
     const b = GameState.laserBeam;
     if (!b) return;
     c.lineCap = 'round';
     for (const [w, a, col] of [[b.w * 2.6, 0.25, b.color], [b.w * 1.3, 0.85, b.color], [b.w * 0.5, 1, '#ffffff']]) {
-        c.globalAlpha = a * b.life; c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(b.x, b.y); c.lineTo(b.x2, b.y2); c.stroke();
+        c.globalAlpha = a * b.life; c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(b.x + dx, b.y + dy); c.lineTo(b.x2, b.y2); c.stroke();
     }
     c.globalAlpha = 1;
 }

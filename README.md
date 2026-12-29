@@ -129,7 +129,7 @@ Fruit Shoot/
     ├── fx.js, sprites.js, icons.js
     ├── audio.js, music.js
     ├── ui.js            # HUD and menus
-    └── progression.js, achievements.js, challenges.js, settings.js, profiles.js, storage.js, rng.js, cursor.js
+    └── progression.js, achievements.js, challenges.js, settings.js, profiles.js, storage.js, rng.js, cursor.js, smooth.js
 ```
 
 **After changing the game,** rebuild the standalone file:

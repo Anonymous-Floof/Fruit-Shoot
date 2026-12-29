@@ -17,6 +17,7 @@ export function swapRemove(arr, i) {
 // ─── Particles: one fixed pool, no allocation while playing ─────────────────
 const MAX_PARTICLES = 420;
 const pool = Array.from({ length: MAX_PARTICLES }, () => ({ life: 0, max: 1, x: 0, y: 0, vx: 0, vy: 0, r: 0, color: '#fff', kind: 0 }));
+export { pool as particles };
 let cursor = 0;
 const DROP = 0, SPARK = 1, SMOKE = 2;
 
